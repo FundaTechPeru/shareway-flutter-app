@@ -163,6 +163,67 @@ class DriverApiRepository {
     return List.unmodifiable(trips);
   }
 
+  Future<List<Map<String, dynamic>>> listTripGroups() async {
+    final values = await client.getList('/api/v1/driver-availabilities');
+    return values.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  Future<void> createTripGroup({
+    required String operationZone,
+    required DateTime date,
+    required String startTime,
+    required String endTime,
+    required int seats,
+  }) async {
+    final day =
+        '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
+    await client.postMap('/api/v1/driver-availabilities', {
+      'operationZone': operationZone.trim(),
+      'availableDate': day,
+      'startTime': startTime,
+      'endTime': endTime,
+      'availableSeats': seats,
+    });
+  }
+
+  Future<void> respondToTripGroup(String id, {required bool accept}) async {
+    final action = accept ? 'accept' : 'reject';
+    await client.postMap('/api/v1/driver-availabilities/$id/$action', {});
+  }
+
+  Future<void> startTrip(String id) async {
+    await client.postMap('/api/v1/trips/$id/iniciar', {});
+  }
+
+  Future<void> finishTrip(String id) async {
+    await client.postMap('/api/v1/trips/$id/finalizar', {});
+  }
+
+  Future<void> validateBoarding({
+    required String tripId,
+    required String bookingId,
+    required String pin,
+  }) async {
+    await client.postMap('/api/v1/trips/$tripId/abordajes', {
+      'reservaId': bookingId,
+      'codigo': pin,
+      'metodo': 'Pin',
+    });
+  }
+
+  Future<void> sendTripAlert(String tripId, String description) async {
+    await client.postMap('/api/v1/trips/$tripId/alertas', {
+      'tipo': 'EMERGENCIA',
+      'descripcion': description.trim(),
+    });
+  }
+
+  Future<Map<String, dynamic>> getEarningsSummary() async {
+    return client.getMap('/api/v1/settlements/me/summary');
+  }
+
   Future<void> saveAvailability(List<WeeklyAvailabilitySlot> slots) async {
     await client.putMap('/api/v1/drivers/me/availability', {
       'slots': slots.map((slot) => slot.toJson()).toList(growable: false),

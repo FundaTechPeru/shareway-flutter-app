@@ -9,6 +9,7 @@ import 'driver_controller.dart';
 import 'driver_home_screen.dart';
 import 'connected_driver_home_screen.dart';
 import 'connected_driver_trips_screen.dart';
+import 'connected_driver_proposals_screen.dart';
 import 'driver_profile_screen.dart';
 import 'driver_proposals_screen.dart';
 import 'driver_trips_screen.dart';
@@ -62,10 +63,10 @@ class _DriverShellState extends State<DriverShell> {
           onOpenProfile: () => setState(() => _selectedIndex = 3),
           onOpenProposals: () => setState(() => _selectedIndex = 1),
         ),
-      DriverProposalsScreen(
-        controller: widget.controller,
-        isConnected: widget.apiRepository != null,
-      ),
+      if (widget.apiRepository == null)
+        DriverProposalsScreen(controller: widget.controller)
+      else
+        ConnectedDriverProposalsScreen(repository: widget.apiRepository!),
       if (widget.apiRepository == null)
         DriverTripsScreen(controller: widget.controller)
       else
@@ -108,7 +109,7 @@ class _DriverShellState extends State<DriverShell> {
                 ),
                 color: const Color(0xFFFFF1D1),
                 child: const Text(
-                  'Conectado al Gateway: perfil, documentos, vehículo, horario y viajes. Propuestas: integración pendiente.',
+                  'Conectado al Gateway: perfil, documentos, vehículo, disponibilidad y viajes.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Color(0xFF795000), fontSize: 11),
                 ),

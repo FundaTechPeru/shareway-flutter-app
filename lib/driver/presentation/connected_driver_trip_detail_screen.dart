@@ -5,11 +5,136 @@ import '../../shared/widgets/route_map_preview.dart';
 import '../../shared/widgets/shareway_components.dart';
 import '../domain/driver_map_models.dart';
 import '../domain/driver_trip_api_models.dart';
+import '../data/driver_api_repository.dart';
 
 class ConnectedDriverTripDetailScreen extends StatelessWidget {
-  const ConnectedDriverTripDetailScreen({super.key, required this.trip});
+  const ConnectedDriverTripDetailScreen({
+    super.key,
+    required this.trip,
+    required this.repository,
+  });
 
   final DriverApiTrip trip;
+  final DriverApiRepository repository;
+
+  Future<void> _validateBoarding(BuildContext context, String bookingId) async {
+    final pinController = TextEditingController();
+    final pin = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Validar código de abordaje'),
+        content: TextField(
+          controller: pinController,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          decoration: const InputDecoration(labelText: 'PIN de 6 dígitos'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, pinController.text),
+            child: const Text('Validar'),
+          ),
+        ],
+      ),
+    );
+    pinController.dispose();
+    if (pin == null || !RegExp(r'^\d{6}$').hasMatch(pin) || !context.mounted) {
+      return;
+    }
+    try {
+      await repository.validateBoarding(
+        tripId: trip.id,
+        bookingId: bookingId,
+        pin: pin,
+      );
+      if (context.mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _sendAlert(BuildContext context) async {
+    final descriptionController = TextEditingController();
+    final description = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Enviar alerta de emergencia'),
+        content: TextField(
+          controller: descriptionController,
+          maxLength: 500,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Describe lo ocurrido'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, descriptionController.text.trim()),
+            child: const Text('Enviar alerta'),
+          ),
+        ],
+      ),
+    );
+    descriptionController.dispose();
+    if (description == null || description.isEmpty || !context.mounted) return;
+    try {
+      await repository.sendTripAlert(trip.id, description);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Alerta enviada al equipo de soporte.')),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
+
+  Future<void> _changeTrip(BuildContext context) async {
+    final action = trip.isActive ? 'finalizar' : 'iniciar';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('¿Quieres $action este viaje?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Volver'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      if (trip.isActive) {
+        await repository.finishTrip(trip.id);
+      } else {
+        await repository.startTrip(trip.id);
+      }
+      if (context.mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +215,47 @@ class ConnectedDriverTripDetailScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+          const SizedBox(height: 14),
+          if (trip.boardings.isNotEmpty && !trip.isCompleted) ...[
+            const SectionHeading(title: 'Pasajeros confirmados'),
+            for (final boarding in trip.boardings)
+              ListTile(
+                title: Text('Reserva ${boarding['reservaId'] ?? ''}'),
+                subtitle: Text(
+                  boarding['abordo'] == true
+                      ? 'Abordaje validado'
+                      : 'Pendiente de validación',
+                ),
+                trailing:
+                    boarding['abordo'] == true || boarding['bloqueado'] == true
+                    ? null
+                    : TextButton(
+                        onPressed: () => _validateBoarding(
+                          context,
+                          boarding['reservaId'].toString(),
+                        ),
+                        child: const Text('Validar PIN'),
+                      ),
+              ),
+            const SizedBox(height: 10),
+          ],
+          if (!trip.isCompleted && !trip.isCancelled)
+            FilledButton(
+              onPressed:
+                  !trip.isActive &&
+                      !trip.boardings.any(
+                        (boarding) => boarding['abordo'] == true,
+                      )
+                  ? null
+                  : () => _changeTrip(context),
+              child: Text(trip.isActive ? 'Finalizar viaje' : 'Iniciar viaje'),
+            ),
+          if (!trip.isCompleted && !trip.isCancelled)
+            OutlinedButton.icon(
+              onPressed: () => _sendAlert(context),
+              icon: const Icon(Icons.warning_amber_rounded),
+              label: const Text('Enviar alerta de emergencia'),
             ),
           const SizedBox(height: 14),
           Card(

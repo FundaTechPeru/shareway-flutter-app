@@ -1,0 +1,311 @@
+import 'package:flutter/material.dart';
+
+import '../data/driver_api_repository.dart';
+
+class ConnectedDriverProposalsScreen extends StatefulWidget {
+  const ConnectedDriverProposalsScreen({super.key, required this.repository});
+
+  final DriverApiRepository repository;
+
+  @override
+  State<ConnectedDriverProposalsScreen> createState() =>
+      _ConnectedDriverProposalsScreenState();
+}
+
+class _ConnectedDriverProposalsScreenState
+    extends State<ConnectedDriverProposalsScreen> {
+  List<Map<String, dynamic>> _groups = const [];
+  bool _loading = true;
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final groups = await widget.repository.listTripGroups();
+      if (!mounted) return;
+      setState(() => _groups = groups);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _respond(String id, bool accept) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(accept ? '¿Aceptar este grupo?' : '¿Rechazar este grupo?'),
+        content: const Text(
+          'La respuesta se enviará a Trip Planning y actualizará las reservas asociadas.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Volver'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _sending = true);
+    try {
+      await widget.repository.respondToTripGroup(id, accept: accept);
+      await _reload();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _create() async {
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _CreateGroupSheet(repository: widget.repository),
+    );
+    if (created == true) await _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: _reload,
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(18),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Mis grupos de viaje',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+            ),
+            IconButton(onPressed: _reload, icon: const Icon(Icons.refresh)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Registra fecha, horario y asientos para recibir solicitudes.',
+        ),
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          onPressed: _create,
+          icon: const Icon(Icons.add),
+          label: const Text('Registrar grupo'),
+        ),
+        if (_loading) const LinearProgressIndicator(),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ],
+        if (!_loading && _groups.isEmpty) ...[
+          const SizedBox(height: 24),
+          const Text('Aún no hay grupos registrados.'),
+        ],
+        for (final group in _groups) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${group['availableDate'] ?? ''} · '
+                    '${group['startTime'] ?? ''}–${group['endTime'] ?? ''}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(
+                    '${group['operationZone'] ?? ''} · '
+                    '${group['availableSeats'] ?? 0} asientos · '
+                    '${group['status'] ?? ''}',
+                  ),
+                  if (group['status'] == 'OPEN' && group['id'] != null)
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: _sending
+                              ? null
+                              : () => _respond(group['id'].toString(), false),
+                          child: const Text('Rechazar'),
+                        ),
+                        const Spacer(),
+                        FilledButton(
+                          onPressed: _sending
+                              ? null
+                              : () => _respond(group['id'].toString(), true),
+                          child: const Text('Aceptar grupo'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+class _CreateGroupSheet extends StatefulWidget {
+  const _CreateGroupSheet({required this.repository});
+
+  final DriverApiRepository repository;
+
+  @override
+  State<_CreateGroupSheet> createState() => _CreateGroupSheetState();
+}
+
+class _CreateGroupSheetState extends State<_CreateGroupSheet> {
+  DateTime? _date;
+  TimeOfDay? _start;
+  TimeOfDay? _end;
+  int _seats = 4;
+  bool _saving = false;
+  String? _error;
+
+  String _apiTime(TimeOfDay time) =>
+      '${time.hour.toString().padLeft(2, '0')}:'
+      '${time.minute.toString().padLeft(2, '0')}:00';
+
+  Future<void> _save() async {
+    if (_date == null || _start == null || _end == null) {
+      setState(() => _error = 'Selecciona fecha y ambas horas.');
+      return;
+    }
+    if (_end!.hour * 60 + _end!.minute <= _start!.hour * 60 + _start!.minute) {
+      setState(() => _error = 'La hora final debe ser posterior a la inicial.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.repository.createTripGroup(
+        operationZone: 'LIMA_METROPOLITANA',
+        date: _date!,
+        startTime: _apiTime(_start!),
+        endTime: _apiTime(_end!),
+        seats: _seats,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Nuevo grupo en Lima Metropolitana',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          TextButton(
+            onPressed: () async {
+              final date = await showDatePicker(
+                context: context,
+                firstDate: DateTime.now(),
+                lastDate: DateTime.now().add(const Duration(days: 90)),
+                initialDate: _date ?? DateTime.now(),
+              );
+              if (date != null) setState(() => _date = date);
+            },
+            child: Text(
+              _date == null
+                  ? 'Elegir fecha'
+                  : '${_date!.day}/${_date!.month}/${_date!.year}',
+            ),
+          ),
+          TextButton(
+            onPressed: () async {
+              final time = await showTimePicker(
+                context: context,
+                initialTime: _start ?? const TimeOfDay(hour: 7, minute: 0),
+              );
+              if (time != null) setState(() => _start = time);
+            },
+            child: Text(
+              _start == null
+                  ? 'Hora inicial'
+                  : 'Inicio ${_start!.format(context)}',
+            ),
+          ),
+          TextButton(
+            onPressed: () async {
+              final time = await showTimePicker(
+                context: context,
+                initialTime: _end ?? const TimeOfDay(hour: 9, minute: 0),
+              );
+              if (time != null) setState(() => _end = time);
+            },
+            child: Text(
+              _end == null ? 'Hora final' : 'Fin ${_end!.format(context)}',
+            ),
+          ),
+          Row(
+            children: [
+              const Text('Asientos'),
+              const Spacer(),
+              IconButton(
+                onPressed: _seats > 1 ? () => setState(() => _seats--) : null,
+                icon: const Icon(Icons.remove),
+              ),
+              Text('$_seats'),
+              IconButton(
+                onPressed: _seats < 7 ? () => setState(() => _seats++) : null,
+                icon: const Icon(Icons.add),
+              ),
+            ],
+          ),
+          if (_error != null)
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Guardando…' : 'Registrar disponibilidad'),
+          ),
+        ],
+      ),
+    ),
+  );
+}

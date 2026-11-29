@@ -100,12 +100,14 @@ class _ConnectedDriverTripsScreenState
                     children: [
                       _TripList(
                         trips: upcoming,
+                        repository: widget.repository,
                         emptyMessage: 'No tienes viajes próximos.',
                         error: _error,
                         onRefresh: _loadTrips,
                       ),
                       _TripList(
                         trips: history,
+                        repository: widget.repository,
                         emptyMessage:
                             'Tu historial aparecerá aquí al cerrar un viaje.',
                         error: _error,
@@ -123,12 +125,14 @@ class _ConnectedDriverTripsScreenState
 class _TripList extends StatelessWidget {
   const _TripList({
     required this.trips,
+    required this.repository,
     required this.emptyMessage,
     required this.onRefresh,
     this.error,
   });
 
   final List<DriverApiTrip> trips;
+  final DriverApiRepository repository;
   final String emptyMessage;
   final String? error;
   final Future<void> Function() onRefresh;
@@ -152,7 +156,11 @@ class _TripList extends StatelessWidget {
             )
           else
             for (final trip in trips) ...[
-              _ConnectedTripCard(trip: trip),
+              _ConnectedTripCard(
+                trip: trip,
+                repository: repository,
+                onRefresh: onRefresh,
+              ),
               const SizedBox(height: 10),
             ],
         ],
@@ -162,9 +170,15 @@ class _TripList extends StatelessWidget {
 }
 
 class _ConnectedTripCard extends StatelessWidget {
-  const _ConnectedTripCard({required this.trip});
+  const _ConnectedTripCard({
+    required this.trip,
+    required this.repository,
+    required this.onRefresh,
+  });
 
   final DriverApiTrip trip;
+  final DriverApiRepository repository;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -180,11 +194,17 @@ class _ConnectedTripCard extends StatelessWidget {
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => ConnectedDriverTripDetailScreen(trip: trip),
-          ),
-        ),
+        onTap: () async {
+          final changed = await Navigator.of(context).push<bool>(
+            MaterialPageRoute<bool>(
+              builder: (_) => ConnectedDriverTripDetailScreen(
+                trip: trip,
+                repository: repository,
+              ),
+            ),
+          );
+          if (changed == true) await onRefresh();
+        },
         child: Padding(
           padding: const EdgeInsets.all(15),
           child: Column(

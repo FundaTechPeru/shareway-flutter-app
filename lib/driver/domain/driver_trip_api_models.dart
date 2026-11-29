@@ -5,11 +5,13 @@ class DriverApiTrip {
     required this.id,
     required this.status,
     required this.route,
+    this.boardings = const [],
   });
 
   final String id;
   final String status;
   final DriverApiTripRoute? route;
+  final List<Map<String, dynamic>> boardings;
 
   bool get isCompleted => const {
     'FINALIZADO',
@@ -46,6 +48,11 @@ class DriverApiTrip {
     route: json['ruta'] is Map<String, dynamic>
         ? DriverApiTripRoute.fromJson(json['ruta'] as Map<String, dynamic>)
         : null,
+    boardings: json['abordajes'] is List
+        ? (json['abordajes'] as List).whereType<Map<String, dynamic>>().toList(
+            growable: false,
+          )
+        : const [],
   );
 }
 

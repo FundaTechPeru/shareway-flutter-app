@@ -25,6 +25,7 @@ class ConnectedDriverHomeScreen extends StatefulWidget {
 
 class _ConnectedDriverHomeScreenState extends State<ConnectedDriverHomeScreen> {
   _DriverOverview? _overview;
+  late Future<Map<String, dynamic>> _earnings;
   bool _loading = true;
   String? _error;
 
@@ -38,6 +39,7 @@ class _ConnectedDriverHomeScreenState extends State<ConnectedDriverHomeScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _earnings = widget.repository.getEarningsSummary();
     });
     try {
       final values = await Future.wait<Object>([
@@ -214,6 +216,33 @@ class _ConnectedDriverHomeScreenState extends State<ConnectedDriverHomeScreen> {
               ),
             ),
           ],
+          FutureBuilder<Map<String, dynamic>>(
+            future: _earnings,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Card(
+                  child: ListTile(
+                    title: Text('No se pudieron cargar las ganancias.'),
+                  ),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const LinearProgressIndicator();
+              }
+              final summary = snapshot.data!;
+              return Card(
+                child: ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_outlined),
+                  title: const Text('Ganancias registradas'),
+                  subtitle: Text(
+                    'Pendiente S/ ${summary['pendingNet'] ?? 0} · '
+                    'Pagado S/ ${summary['paidNet'] ?? 0}',
+                  ),
+                  trailing: Text('S/ ${summary['totalNet'] ?? 0}'),
+                ),
+              );
+            },
+          ),
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: widget.onOpenProfile,
