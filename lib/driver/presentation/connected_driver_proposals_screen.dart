@@ -18,6 +18,7 @@ class _ConnectedDriverProposalsScreenState
   bool _loading = true;
   bool _sending = false;
   String? _error;
+  int _reloadVersion = 0;
 
   @override
   void initState() {
@@ -33,7 +34,10 @@ class _ConnectedDriverProposalsScreenState
     try {
       final groups = await widget.repository.listTripGroups();
       if (!mounted) return;
-      setState(() => _groups = groups);
+      setState(() {
+        _groups = groups;
+        _reloadVersion++;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = error.toString());
@@ -143,6 +147,12 @@ class _ConnectedDriverProposalsScreenState
                     '${group['availableSeats'] ?? 0} asientos · '
                     '${group['status'] ?? ''}',
                   ),
+                  if (group['id'] != null)
+                    _GroupProposals(
+                      key: ValueKey('${group['id']}-$_reloadVersion'),
+                      repository: widget.repository,
+                      groupId: group['id'].toString(),
+                    ),
                   if (group['status'] == 'OPEN' && group['id'] != null)
                     Row(
                       children: [
@@ -169,6 +179,78 @@ class _ConnectedDriverProposalsScreenState
       ],
     ),
   );
+}
+
+class _GroupProposals extends StatefulWidget {
+  const _GroupProposals({
+    super.key,
+    required this.repository,
+    required this.groupId,
+  });
+
+  final DriverApiRepository repository;
+  final String groupId;
+
+  @override
+  State<_GroupProposals> createState() => _GroupProposalsState();
+}
+
+class _GroupProposalsState extends State<_GroupProposals> {
+  late Future<List<Map<String, dynamic>>> _proposals;
+
+  @override
+  void initState() {
+    super.initState();
+    _proposals = widget.repository.listGroupProposals(widget.groupId);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _proposals,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('No se pudieron cargar las solicitudes del grupo.'),
+            );
+          }
+          if (!snapshot.hasData) {
+            return const LinearProgressIndicator();
+          }
+          final proposals = snapshot.data!;
+          if (proposals.isEmpty) {
+            return const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('Todavía no hay solicitudes para este grupo.'),
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 10),
+              Text(
+                '${proposals.length} solicitud(es)',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (final proposal in proposals)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    '${proposal['originLabel'] ?? ''} → '
+                    '${proposal['destinationLabel'] ?? ''}',
+                  ),
+                  subtitle: Text(
+                    '${proposal['seatsRequested'] ?? 1} asiento(s) · '
+                    '${proposal['estimatedDurationMinutes'] ?? 0} min · '
+                    '${proposal['status'] ?? ''}',
+                  ),
+                  trailing: Text('S/ ${proposal['estimatedFare'] ?? '—'}'),
+                ),
+            ],
+          );
+        },
+      );
 }
 
 class _CreateGroupSheet extends StatefulWidget {

@@ -168,6 +168,13 @@ class DriverApiRepository {
     return values.whereType<Map<String, dynamic>>().toList(growable: false);
   }
 
+  Future<List<Map<String, dynamic>>> listGroupProposals(String groupId) async {
+    final values = await client.getList(
+      '/api/v1/driver-availabilities/$groupId/match-proposals',
+    );
+    return values.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
   Future<void> createTripGroup({
     required String operationZone,
     required DateTime date,

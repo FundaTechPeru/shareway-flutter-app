@@ -24,6 +24,7 @@ void main() {
       final repository = DriverApiRepository(client: client);
 
       await repository.listTripGroups();
+      await repository.listGroupProposals('group-id');
       await repository.createTripGroup(
         operationZone: 'LIMA_METROPOLITANA',
         date: DateTime(2026, 12, 1),
@@ -42,6 +43,7 @@ void main() {
 
       expect(requests.map((request) => request.url.path), [
         '/api/v1/driver-availabilities',
+        '/api/v1/driver-availabilities/group-id/match-proposals',
         '/api/v1/driver-availabilities',
         '/api/v1/driver-availabilities/group-id/accept',
         '/api/v1/trips/trip-id/abordajes',
@@ -54,8 +56,8 @@ void main() {
         ),
         isTrue,
       );
-      expect(jsonDecode(requests[1].body)['availableDate'], '2026-12-01');
-      expect(jsonDecode(requests[3].body), {
+      expect(jsonDecode(requests[2].body)['availableDate'], '2026-12-01');
+      expect(jsonDecode(requests[4].body), {
         'reservaId': 'booking-id',
         'codigo': '123456',
         'metodo': 'Pin',
