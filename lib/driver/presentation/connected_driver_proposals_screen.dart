@@ -156,18 +156,22 @@ class _ConnectedDriverProposalsScreenState
                   if (group['status'] == 'OPEN' && group['id'] != null)
                     Row(
                       children: [
-                        TextButton(
-                          onPressed: _sending
-                              ? null
-                              : () => _respond(group['id'].toString(), false),
-                          child: const Text('Rechazar'),
+                        Expanded(
+                          child: TextButton(
+                            onPressed: _sending
+                                ? null
+                                : () => _respond(group['id'].toString(), false),
+                            child: const Text('Rechazar'),
+                          ),
                         ),
-                        const Spacer(),
-                        FilledButton(
-                          onPressed: _sending
-                              ? null
-                              : () => _respond(group['id'].toString(), true),
-                          child: const Text('Aceptar grupo'),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: _sending
+                                ? null
+                                : () => _respond(group['id'].toString(), true),
+                            child: const Text('Aceptar grupo'),
+                          ),
                         ),
                       ],
                     ),
