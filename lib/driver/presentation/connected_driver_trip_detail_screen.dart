@@ -18,13 +18,13 @@ class ConnectedDriverTripDetailScreen extends StatelessWidget {
   final DriverApiRepository repository;
 
   Future<void> _validateBoarding(BuildContext context, String bookingId) async {
-    final pinController = TextEditingController();
+    var enteredPin = '';
     final pin = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Validar código de abordaje'),
         content: TextField(
-          controller: pinController,
+          onChanged: (value) => enteredPin = value,
           keyboardType: TextInputType.number,
           maxLength: 6,
           decoration: const InputDecoration(labelText: 'PIN de 6 dígitos'),
@@ -35,13 +35,12 @@ class ConnectedDriverTripDetailScreen extends StatelessWidget {
             child: const Text('Cancelar'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, pinController.text),
+            onPressed: () => Navigator.pop(dialogContext, enteredPin),
             child: const Text('Validar'),
           ),
         ],
       ),
     );
-    pinController.dispose();
     if (pin == null || !RegExp(r'^\d{6}$').hasMatch(pin) || !context.mounted) {
       return;
     }
@@ -61,13 +60,13 @@ class ConnectedDriverTripDetailScreen extends StatelessWidget {
   }
 
   Future<void> _sendAlert(BuildContext context) async {
-    final descriptionController = TextEditingController();
+    var enteredDescription = '';
     final description = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Enviar alerta de emergencia'),
         content: TextField(
-          controller: descriptionController,
+          onChanged: (value) => enteredDescription = value,
           maxLength: 500,
           maxLines: 3,
           decoration: const InputDecoration(labelText: 'Describe lo ocurrido'),
@@ -79,13 +78,12 @@ class ConnectedDriverTripDetailScreen extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () =>
-                Navigator.pop(dialogContext, descriptionController.text.trim()),
+                Navigator.pop(dialogContext, enteredDescription.trim()),
             child: const Text('Enviar alerta'),
           ),
         ],
       ),
     );
-    descriptionController.dispose();
     if (description == null || description.isEmpty || !context.mounted) return;
     try {
       await repository.sendTripAlert(trip.id, description);
