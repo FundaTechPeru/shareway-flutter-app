@@ -527,6 +527,9 @@ String _friendlyMessage(Object error) {
   if (error is ShareWayApiException) {
     if (error.statusCode == 401) return 'Correo o contraseña incorrectos.';
     if (error.statusCode == 409) return 'Este perfil ya fue registrado.';
+    if (error.statusCode == 429) {
+      return 'Hay demasiados intentos en este momento. Espera un minuto y vuelve a iniciar sesión.';
+    }
     return error.message;
   }
   if (error is TimeoutException) {

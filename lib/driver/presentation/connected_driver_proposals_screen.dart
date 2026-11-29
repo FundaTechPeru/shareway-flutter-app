@@ -125,7 +125,7 @@ class _ConnectedDriverProposalsScreenState
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ],
-        if (!_loading && _groups.isEmpty) ...[
+        if (!_loading && _error == null && _groups.isEmpty) ...[
           const SizedBox(height: 24),
           const Text('Aún no hay grupos registrados.'),
         ],

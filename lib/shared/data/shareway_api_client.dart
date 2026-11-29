@@ -127,7 +127,11 @@ class ShareWayApiClient {
     try {
       return jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
-      return <String, dynamic>{'message': response.body};
+      return <String, dynamic>{
+        'message': response.statusCode >= 400
+            ? 'El servicio no está disponible temporalmente. Inténtalo nuevamente.'
+            : 'El servidor devolvió una respuesta inesperada.',
+      };
     }
   }
 

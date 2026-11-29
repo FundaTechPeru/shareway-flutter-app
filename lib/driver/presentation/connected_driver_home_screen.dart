@@ -267,7 +267,7 @@ class _ConnectedDriverHomeScreenState extends State<ConnectedDriverHomeScreen> {
                   ),
                   const SizedBox(height: 5),
                   const Text(
-                    'Tus viajes confirmados se sincronizan desde ShareWay. La bandeja para responder propuestas está en integración.',
+                    'Consulta las solicitudes de tus grupos, responde al grupo y sigue tus viajes confirmados desde ShareWay.',
                     style: TextStyle(
                       color: ShareWayColors.secondaryInk,
                       fontSize: 12,
