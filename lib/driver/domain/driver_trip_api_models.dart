@@ -5,13 +5,23 @@ class DriverApiTrip {
     required this.id,
     required this.status,
     required this.route,
+    this.groupId = '',
     this.boardings = const [],
   });
 
   final String id;
+  final String groupId;
   final String status;
   final DriverApiTripRoute? route;
   final List<Map<String, dynamic>> boardings;
+
+  DriverApiTrip withRoute(DriverApiTripRoute discoveredRoute) => DriverApiTrip(
+    id: id,
+    groupId: groupId,
+    status: status,
+    route: discoveredRoute,
+    boardings: boardings,
+  );
 
   bool get isCompleted => const {
     'FINALIZADO',
@@ -44,6 +54,7 @@ class DriverApiTrip {
 
   factory DriverApiTrip.fromJson(Map<String, dynamic> json) => DriverApiTrip(
     id: json['id']?.toString() ?? '',
+    groupId: json['grupoId']?.toString() ?? '',
     status: json['estado']?.toString() ?? '',
     route: json['ruta'] is Map<String, dynamic>
         ? DriverApiTripRoute.fromJson(json['ruta'] as Map<String, dynamic>)
@@ -72,6 +83,60 @@ class DriverApiTripRoute {
   final List<DriverMapPoint> points;
 
   bool get hasMapRoute => points.length >= 2;
+
+  static DriverApiTripRoute? fromAcceptedProposal(
+    Map<String, dynamic> proposal,
+  ) {
+    if (proposal['status']?.toString().toUpperCase() != 'ACCEPTED') {
+      return null;
+    }
+    final origin = _string(proposal['originLabel']);
+    final destination = _string(proposal['destinationLabel']);
+    final originLat = _toDouble(proposal['originLat']);
+    final originLng = _toDouble(proposal['originLng']);
+    final destinationLat = _toDouble(proposal['destinationLat']);
+    final destinationLng = _toDouble(proposal['destinationLng']);
+    if (origin == null ||
+        destination == null ||
+        originLat == null ||
+        originLng == null ||
+        destinationLat == null ||
+        destinationLng == null ||
+        originLat < -90 ||
+        originLat > 90 ||
+        destinationLat < -90 ||
+        destinationLat > 90 ||
+        originLng < -180 ||
+        originLng > 180 ||
+        destinationLng < -180 ||
+        destinationLng > 180) {
+      return null;
+    }
+    final day = _string(proposal['travelDate']);
+    final departure = _string(proposal['earliestDeparture']);
+    return DriverApiTripRoute(
+      origin: origin,
+      destination: destination,
+      scheduledDeparture: day == null || departure == null
+          ? null
+          : '${day}T$departure',
+      isTest: false,
+      points: [
+        DriverMapPoint(
+          label: origin,
+          latitude: originLat,
+          longitude: originLng,
+          kind: DriverMapPointKind.origin,
+        ),
+        DriverMapPoint(
+          label: destination,
+          latitude: destinationLat,
+          longitude: destinationLng,
+          kind: DriverMapPointKind.destination,
+        ),
+      ],
+    );
+  }
 
   String get dateLabel {
     final raw = scheduledDeparture;

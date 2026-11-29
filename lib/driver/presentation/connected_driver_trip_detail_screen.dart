@@ -184,15 +184,13 @@ class ConnectedDriverTripDetailScreen extends StatelessWidget {
               height: 255,
               points: route!.points,
               allowDemoFallback: false,
-              routeLabel: trip.isTestSimulation
-                  ? 'Ruta de prueba · MapTiler'
-                  : 'Ruta recibida del API',
+              routeLabel: 'Puntos del viaje · trazo ilustrativo',
               showVehicle: false,
             )
           else
             const _RouteUnavailableCard(),
           const SizedBox(height: 18),
-          const SectionHeading(title: 'Recorrido recibido del API'),
+          const SectionHeading(title: 'Puntos recibidos del API'),
           const SizedBox(height: 8),
           if (route == null || route.points.isEmpty)
             const _RouteUnavailableCard(compact: true)

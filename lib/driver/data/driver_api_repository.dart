@@ -158,7 +158,20 @@ class DriverApiRepository {
           'El servidor devolvió un viaje sin identificador.',
         );
       }
-      trips.add(trip);
+      if (trip.route != null || trip.groupId.isEmpty) {
+        trips.add(trip);
+        continue;
+      }
+      try {
+        final proposals = await listGroupProposals(trip.groupId);
+        final routes = proposals
+            .map(DriverApiTripRoute.fromAcceptedProposal)
+            .whereType<DriverApiTripRoute>();
+        trips.add(routes.isEmpty ? trip : trip.withRoute(routes.first));
+      } on ShareWayApiException {
+        // Trip history stays available if Trip Planning is temporarily asleep.
+        trips.add(trip);
+      }
     }
     return List.unmodifiable(trips);
   }

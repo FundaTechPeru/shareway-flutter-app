@@ -7,6 +7,50 @@ import 'package:shareway_flutter_app/driver/data/driver_api_repository.dart';
 import 'package:shareway_flutter_app/shared/data/shareway_api_client.dart';
 
 void main() {
+  test('completed driver trip uses accepted proposal coordinates', () async {
+    final requests = <String>[];
+    final client = ShareWayApiClient(
+      baseUrl: 'https://gateway.example',
+      client: MockClient((request) async {
+        requests.add(request.url.path);
+        if (request.url.path == '/api/v1/trips/mine') {
+          return http.Response(
+            '[{"id":"trip-1","grupoId":"group-1","estado":"Finalizado"}]',
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'status': 'ACCEPTED',
+              'originLabel': 'Lince',
+              'destinationLabel': 'San Isidro',
+              'originLat': -12.088,
+              'originLng': -77.043,
+              'destinationLat': -12.105,
+              'destinationLng': -77.023,
+              'travelDate': '2026-12-01',
+              'earliestDeparture': '07:00:00',
+            },
+          ]),
+          200,
+        );
+      }),
+    )..bearerToken = 'test-token';
+    final trips = await DriverApiRepository(client: client).listMyTrips();
+    expect(trips.single.statusLabel, 'Finalizado');
+    expect(trips.single.route?.origin, 'Lince');
+    expect(trips.single.route?.destination, 'San Isidro');
+    expect(trips.single.route?.dateLabel, '01/12/2026');
+    expect(trips.single.route?.timeLabel, '07:00');
+    expect(trips.single.route?.points.length, 2);
+    expect(requests, [
+      '/api/v1/trips/mine',
+      '/api/v1/driver-availabilities/group-1/match-proposals',
+    ]);
+    client.close();
+  });
+
   test(
     'Driver API sends trip group and trip commands to the gateway',
     () async {
