@@ -50,3 +50,6 @@ app.*.map.json
 
 # Mockups de diseño (referencia local, no forma parte del código)
 ImagenReferencia-Shareway/
+
+# Android Gradle build output
+/android/build/
