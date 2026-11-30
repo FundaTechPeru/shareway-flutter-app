@@ -7,13 +7,13 @@ import '../../../shared/widgets/app_bottom_bar.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_info_card.dart';
 import '../../../shared/widgets/app_otp_field.dart';
-import 'permissions_screen.dart';
 
-/// ACC-05 · Verificar celular (código SMS)
+/// ACC-05 · Verificar código (prototipo).
+///
+/// Not wired to the session flow yet: it is the base of the email
+/// verification / 2FA screen.
 class VerifyPhoneScreen extends StatefulWidget {
   const VerifyPhoneScreen({super.key});
-
-  static const String routeName = '/verify';
 
   @override
   State<VerifyPhoneScreen> createState() => _VerifyPhoneScreenState();
@@ -29,7 +29,7 @@ class _VerifyPhoneScreenState extends State<VerifyPhoneScreen> {
       );
       return;
     }
-    Navigator.of(context).pushReplacementNamed(PermissionsScreen.routeName);
+    Navigator.of(context).maybePop();
   }
 
   @override

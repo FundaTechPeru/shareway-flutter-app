@@ -1,14 +1,13 @@
-import '../../core/auth/token_storage.dart';
-import '../../core/network/api_client.dart';
+import '../../shared/data/shareway_api_client.dart';
 import '../models/trip_request_models.dart';
 
 class TripRequestRepository {
-  TripRequestRepository({ApiClient? apiClient, TokenStorage? tokenStorage})
-    : _apiClient = apiClient ?? ApiClient.instance,
-      _tokenStorage = tokenStorage ?? TokenStorage.instance;
+  TripRequestRepository({required this.client, required this.userId});
 
-  final ApiClient _apiClient;
-  final TokenStorage _tokenStorage;
+  final ShareWayApiClient client;
+
+  /// Id of the signed-in passenger.
+  final String userId;
 
   /// Crea una nueva solicitud de viaje (POST /trip-requests).
   Future<TripRequest> createTripRequest({
@@ -24,10 +23,8 @@ class TripRequestRepository {
     double? destLat,
     double? destLng,
   }) async {
-    final passengerId = await _tokenStorage.getUserId() ?? '';
-
-    final payload = {
-      'passengerId': passengerId,
+    final payload = <String, Object?>{
+      'passengerId': userId,
       'originLabel': originLabel,
       'destinationLabel': destinationLabel,
       'operationZone': operationZone,
@@ -41,59 +38,43 @@ class TripRequestRepository {
       'destLng': ?destLng,
     };
 
-    final response = await _apiClient.post('/trip-requests', data: payload);
-    return TripRequest.fromJson(response as Map<String, dynamic>);
+    final response = await client.postMap('/api/v1/trip-requests', payload);
+    return TripRequest.fromJson(response);
   }
 
   /// Obtiene las solicitudes de viaje registradas del pasajero actual.
   Future<List<TripRequest>> getMyTripRequests() async {
-    final currentUserId = await _tokenStorage.getUserId();
-    final response = await _apiClient.get('/trip-requests');
-
-    if (response is List) {
-      final list = response
-          .whereType<Map<String, dynamic>>()
-          .map((e) => TripRequest.fromJson(e))
-          .toList();
-
-      if (currentUserId != null && currentUserId.isNotEmpty) {
-        return list
-            .where(
-              (req) =>
-                  req.passengerId == currentUserId || req.passengerId.isEmpty,
-            )
-            .toList();
-      }
-      return list;
-    }
-    return [];
+    final response = await client.getList('/api/v1/trip-requests');
+    final list = response
+        .whereType<Map<String, dynamic>>()
+        .map(TripRequest.fromJson)
+        .toList();
+    if (userId.isEmpty) return list;
+    return list
+        .where((req) => req.passengerId == userId || req.passengerId.isEmpty)
+        .toList();
   }
 
   /// Genera las propuestas de coincidencia para una solicitud de viaje.
   Future<List<MatchProposal>> generateMatchProposals(String requestId) async {
-    final response = await _apiClient.post(
-      '/trip-requests/$requestId/match-proposals',
+    final response = await client.postList(
+      '/api/v1/trip-requests/${Uri.encodeComponent(requestId)}/match-proposals',
+      const {},
     );
-    if (response is List) {
-      return response
-          .whereType<Map<String, dynamic>>()
-          .map((e) => MatchProposal.fromJson(e))
-          .toList();
-    }
-    return [];
+    return response
+        .whereType<Map<String, dynamic>>()
+        .map(MatchProposal.fromJson)
+        .toList();
   }
 
   /// Obtiene las propuestas de coincidencia ya generadas.
   Future<List<MatchProposal>> getMatchProposals(String requestId) async {
-    final response = await _apiClient.get(
-      '/trip-requests/$requestId/match-proposals',
+    final response = await client.getList(
+      '/api/v1/trip-requests/${Uri.encodeComponent(requestId)}/match-proposals',
     );
-    if (response is List) {
-      return response
-          .whereType<Map<String, dynamic>>()
-          .map((e) => MatchProposal.fromJson(e))
-          .toList();
-    }
-    return [];
+    return response
+        .whereType<Map<String, dynamic>>()
+        .map(MatchProposal.fromJson)
+        .toList();
   }
 }

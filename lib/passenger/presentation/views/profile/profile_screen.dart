@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../models/auth_models.dart';
-import '../../../repositories/auth_repository.dart';
-import '../../../../iam/presentation/views/login_screen.dart';
+import '../../../../auth/application/session_controller.dart';
+import '../../../../auth/presentation/driver_activation_screen.dart';
+import '../../../../driver/domain/driver_api_models.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
@@ -15,45 +15,42 @@ import 'emergency_contacts_screen.dart';
 import 'settings_screen.dart';
 
 /// PAS-22 · Mi perfil
-class ProfileScreen extends StatefulWidget {
+class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
-  @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
-}
+  Future<void> _logout(BuildContext context) =>
+      SessionScope.read(context).signOut();
 
-class _ProfileScreenState extends State<ProfileScreen> {
-  final AuthRepository _authRepository = AuthRepository();
-  UserProfile? _userProfile;
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadProfile();
-  }
-
-  Future<void> _loadProfile() async {
-    try {
-      final profile = await _authRepository.getProfile();
-      if (mounted) {
-        setState(() {
-          _userProfile = profile;
-          _isLoading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
-  }
-
-  Future<void> _logout(BuildContext context) async {
-    await _authRepository.logout();
-    if (!context.mounted) return;
-    Navigator.of(context)
-        .pushNamedAndRemoveUntil(LoginScreen.routeName, (route) => false);
+  /// "Quiero ser conductor": optional, never forced on the passenger.
+  Future<void> _openDriverActivation(BuildContext context) async {
+    final session = SessionScope.read(context);
+    final account = session.account;
+    if (account == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (routeContext) => DriverActivationScreen(
+          account: account,
+          onActivate:
+              ({required licenseNumber, required emergencyContact}) async {
+                final updated = await session.activateDriver(
+                  licenseNumber: licenseNumber,
+                  emergencyContact: emergencyContact,
+                );
+                // A DRIVER account is taken to the driver app by the session
+                // gate; otherwise the request is pending review.
+                if (updated.isDriver || !routeContext.mounted) return;
+                Navigator.of(routeContext).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Recibimos tus datos de conductor. Te avisaremos cuando se verifiquen.',
+                    ),
+                  ),
+                );
+              },
+        ),
+      ),
+    );
   }
 
   @override
@@ -69,7 +66,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             AppSpacing.xl,
           ),
           children: [
-            _Header(profile: _userProfile, isLoading: _isLoading),
+            _Header(profile: SessionScope.of(context).account),
             const SizedBox(height: AppSpacing.xl),
             AppCard(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
@@ -116,6 +113,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const Divider(),
                   _MenuRow(
+                    icon: Icons.directions_car_outlined,
+                    label: 'Quiero ser conductor',
+                    onTap: () => _openDriverActivation(context),
+                  ),
+                  const Divider(),
+                  _MenuRow(
                     icon: Icons.settings_outlined,
                     label: 'Configuración',
                     onTap: () =>
@@ -153,10 +156,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({this.profile, this.isLoading = false});
+  const _Header({this.profile});
 
-  final UserProfile? profile;
-  final bool isLoading;
+  final DriverAccountSnapshot? profile;
 
   String get _initials {
     if (profile == null || profile!.fullName.isEmpty) return 'P';
@@ -169,13 +171,6 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (isLoading) {
-      return const SizedBox(
-        height: 66,
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-
     final name = profile?.fullName.isNotEmpty == true
         ? profile!.fullName
         : 'Pasajero ShareWay';

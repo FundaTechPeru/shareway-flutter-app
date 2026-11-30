@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../iam/presentation/views/login_screen.dart';
+import '../../../../auth/application/session_controller.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
@@ -21,10 +21,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _ratingReminder = true;
   bool _news = false;
 
-  void _logout() {
-    Navigator.of(context)
-        .pushNamedAndRemoveUntil(LoginScreen.routeName, (route) => false);
-  }
+  void _logout() => SessionScope.read(context).signOut();
 
   @override
   Widget build(BuildContext context) {

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 
+import '../../../../auth/application/session_controller.dart';
+import '../../../../shared/data/idempotency_key.dart';
 import '../../../models/fare_models.dart';
 import '../../../repositories/booking_repository.dart';
 import '../../../repositories/fare_repository.dart';
-import '../../../../core/network/api_exception.dart';
+import '../../../../shared/data/shareway_api_client.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
@@ -31,8 +32,13 @@ class ConfirmBookingScreen extends StatefulWidget {
 }
 
 class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
-  final FareRepository _fareRepository = FareRepository();
-  final BookingRepository _bookingRepository = BookingRepository();
+  late final FareRepository _fareRepository = FareRepository(
+    client: SessionScope.read(context).client,
+  );
+  late final BookingRepository _bookingRepository = BookingRepository(
+    client: SessionScope.read(context).client,
+    userId: SessionScope.read(context).userId,
+  );
 
   String _groupId = 'grp_demo_123';
   String _requestId = 'req_demo_123';
@@ -45,7 +51,7 @@ class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
   @override
   void initState() {
     super.initState();
-    _idempotencyKey = const Uuid().v4();
+    _idempotencyKey = newIdempotencyKey();
     if (widget.seatUnavailable) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) showSeatUnavailableDialog(context);
@@ -112,9 +118,9 @@ class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
           'status': booking.rawStatus,
         },
       );
-    } on ApiException catch (e) {
+    } on ShareWayApiException catch (e) {
       if (!mounted) return;
-      if (e.isConflict) {
+      if (e.statusCode == 409) {
         showSeatUnavailableDialog(context);
       } else {
         setState(() {
