@@ -6,7 +6,7 @@ import '../theme/app_spacing.dart';
 /// Barra inferior con los botones principales de una pantalla.
 ///
 /// Cuando [divider] es `true` dibuja una línea de separación superior, como
-/// en la verificación por SMS (ACC-05) y la recuperación de contraseña
+/// en la verificación del código por correo y la recuperación de contraseña
 /// (ACC-06).
 class AppBottomBar extends StatelessWidget {
   const AppBottomBar({
