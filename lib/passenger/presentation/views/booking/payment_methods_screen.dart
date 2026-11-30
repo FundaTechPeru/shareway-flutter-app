@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../auth/application/session_controller.dart';
 import '../../../models/payment_models.dart';
 import '../../../repositories/payment_method_repository.dart';
+import '../../../../shared/data/idempotency_key.dart';
 import '../../../../shared/data/shareway_api_client.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
@@ -81,86 +82,11 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
   }
 
   Future<void> _showAddCardDialog() async {
-    final brandController = TextEditingController(text: 'Visa');
-    final last4Controller = TextEditingController(text: '4821');
-    final tokenController = TextEditingController(text: 'tok_visa');
-    int expMonth = 12;
-    int expYear = 2028;
-
-    await showDialog(
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Agregar tarjeta de prueba'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Nota: La app no guarda el número ni CVV completos. '
-                'Envía cardToken ya tokenizado (ej. tok_visa o tok_declined).',
-                style: AppTypography.support,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: brandController,
-                decoration: const InputDecoration(
-                  labelText: 'Marca (Visa / Mastercard)',
-                ),
-              ),
-              TextField(
-                controller: last4Controller,
-                decoration: const InputDecoration(
-                  labelText: 'Últimos 4 dígitos',
-                ),
-                keyboardType: TextInputType.number,
-                maxLength: 4,
-              ),
-              TextField(
-                controller: tokenController,
-                decoration: const InputDecoration(
-                  labelText: 'Card Token (ej. tok_visa / tok_declined)',
-                  hintText: 'tok_visa',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.of(context).pop();
-              try {
-                await _repository.addPaymentMethod(
-                  cardToken: tokenController.text.trim(),
-                  brand: brandController.text.trim(),
-                  last4: last4Controller.text.trim(),
-                  expMonth: expMonth,
-                  expYear: expYear,
-                );
-                if (!context.mounted) return;
-                _fetchCards();
-              } catch (e) {
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      e is ShareWayApiException
-                          ? e.message
-                          : 'Error al registrar la tarjeta',
-                    ),
-                  ),
-                );
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
+      builder: (_) => _AddCardDialog(repository: _repository),
     );
+    if (saved == true && mounted) _fetchCards();
   }
 
   @override
@@ -435,6 +361,161 @@ class _ChargeStep extends StatelessWidget {
               Text(subtitle, style: AppTypography.support),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Registers a card with the simulated gateway of Payments: the app never
+/// asks for the full number or CVV, only brand, last 4 digits, expiry and a
+/// card token (`tok_declined` simulates a rejected card).
+class _AddCardDialog extends StatefulWidget {
+  const _AddCardDialog({required this.repository});
+
+  final PaymentMethodRepository repository;
+
+  @override
+  State<_AddCardDialog> createState() => _AddCardDialogState();
+}
+
+class _AddCardDialogState extends State<_AddCardDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _last4 = TextEditingController();
+  final int _currentYear = DateTime.now().year;
+  CardBrand _brand = CardBrand.visa;
+  int _expMonth = DateTime.now().month;
+  late int _expYear = _currentYear + 2;
+  bool _declined = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _last4.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.repository.addPaymentMethod(
+        cardToken: _declined ? 'tok_declined' : 'tok_${newIdempotencyKey()}',
+        brand: _brand.apiValue,
+        last4: _last4.text.trim(),
+        expMonth: _expMonth,
+        expYear: _expYear,
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error = e is ShareWayApiException
+            ? e.message
+            : 'Error al registrar la tarjeta',
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Agregar tarjeta de prueba'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'La app no pide el número completo ni el CVV: se registra un '
+                'token simulado.',
+                style: AppTypography.support,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<CardBrand>(
+                initialValue: _brand,
+                decoration: const InputDecoration(labelText: 'Marca'),
+                items: [
+                  for (final brand in CardBrand.values)
+                    DropdownMenuItem(value: brand, child: Text(brand.label)),
+                ],
+                onChanged: (brand) => setState(() => _brand = brand ?? _brand),
+              ),
+              TextFormField(
+                controller: _last4,
+                decoration: const InputDecoration(
+                  labelText: 'Últimos 4 dígitos',
+                ),
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                validator: (value) =>
+                    RegExp(r'^\d{4}$').hasMatch(value?.trim() ?? '')
+                    ? null
+                    : 'Ingresa 4 dígitos.',
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      initialValue: _expMonth,
+                      decoration: const InputDecoration(labelText: 'Mes'),
+                      items: [
+                        for (var month = 1; month <= 12; month++)
+                          DropdownMenuItem(
+                            value: month,
+                            child: Text(month.toString().padLeft(2, '0')),
+                          ),
+                      ],
+                      onChanged: (month) =>
+                          setState(() => _expMonth = month ?? _expMonth),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      initialValue: _expYear,
+                      decoration: const InputDecoration(labelText: 'Año'),
+                      items: [
+                        for (var i = 0; i <= 10; i++)
+                          DropdownMenuItem(
+                            value: _currentYear + i,
+                            child: Text('${_currentYear + i}'),
+                          ),
+                      ],
+                      onChanged: (year) =>
+                          setState(() => _expYear = year ?? _expYear),
+                    ),
+                  ),
+                ],
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _declined,
+                onChanged: (value) =>
+                    setState(() => _declined = value ?? false),
+                title: const Text('Simular tarjeta rechazada'),
+              ),
+              if (_error != null)
+                Text(_error!, style: const TextStyle(color: AppColors.error)),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton(
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? 'Guardando…' : 'Guardar'),
         ),
       ],
     );

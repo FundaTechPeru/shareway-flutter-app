@@ -1,101 +1,73 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../auth/application/session_controller.dart';
-import 'dart:async';
-
-import '../../../models/booking_models.dart';
-import '../../../repositories/booking_repository.dart';
+import '../../../../shared/data/api_format.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
 import '../../../../shared/widgets/app_bottom_bar.dart';
 import '../../../../shared/widgets/app_card.dart';
-import '../../../data/passenger_data.dart';
+import '../../../models/booking_models.dart';
+import '../../../models/trip_request_models.dart';
+import '../../../repositories/booking_repository.dart';
+import '../../../repositories/trip_request_repository.dart';
 import 'boarding_code_screen.dart';
 import 'cancel_booking_screen.dart';
-import '../errors/late_penalty_sheet.dart';
-import '../errors/price_change_sheet.dart';
+
+/// Arguments of [BookingDetailScreen]. [booking] and [request] are optional:
+/// the screen loads what is missing from the backend.
+class BookingDetailArgs {
+  const BookingDetailArgs({
+    required this.bookingId,
+    this.booking,
+    this.request,
+  });
+
+  final String bookingId;
+  final BookingResponse? booking;
+  final TripRequest? request;
+}
 
 /// PAS-09 · Detalle de mi reserva
 class BookingDetailScreen extends StatefulWidget {
-  const BookingDetailScreen({
-    super.key,
-    this.showPriceChange = false,
-    this.lateCancellation = false,
-  });
+  const BookingDetailScreen({super.key, this.args});
 
   static const String routeName = '/passenger/booking';
 
-  /// Activa el sheet de cambio de precio PAS-E4.
-  final bool showPriceChange;
-
-  /// Hace que cancelar muestre la penalidad PAS-E5.
-  final bool lateCancellation;
+  /// Overrides the route arguments (tests).
+  final BookingDetailArgs? args;
 
   @override
   State<BookingDetailScreen> createState() => _BookingDetailScreenState();
 }
 
 class _BookingDetailScreenState extends State<BookingDetailScreen> {
-  late final BookingRepository _bookingRepository = BookingRepository(
-    client: SessionScope.read(context).client,
-    userId: SessionScope.read(context).userId,
-  );
-  Timer? _pollingTimer;
+  static const _pollEvery = Duration(seconds: 5);
+
+  late final _client = SessionScope.read(context).client;
+  late final _bookingRepository = BookingRepository(client: _client);
+  late final _tripRequestRepository = TripRequestRepository(client: _client);
 
   String? _bookingId;
-  BookingStatus _status = BookingStatus.requested;
-  String _statusText = 'REQUESTED';
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.showPriceChange) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) showPriceChangeSheet(context);
-      });
-    }
-  }
+  BookingResponse? _booking;
+  TripRequest? _request;
+  String? _error;
+  Timer? _pollingTimer;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is Map<String, dynamic>) {
-      _bookingId = args['bookingId']?.toString();
-      final statusStr = args['status']?.toString();
-      if (statusStr != null) {
-        _status = BookingStatus.fromString(statusStr);
-        _statusText = statusStr;
-      }
-      if (_bookingId != null && _pollingTimer == null) {
-        _startPolling();
-      }
-    }
-  }
-
-  void _startPolling() {
-    _pollBooking();
-    _pollingTimer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) => _pollBooking(),
-    );
-  }
-
-  Future<void> _pollBooking() async {
-    if (_bookingId == null || !mounted) return;
-    try {
-      final res = await _bookingRepository.getBooking(_bookingId!);
-      if (mounted) {
-        setState(() {
-          _status = res.status;
-          _statusText = res.rawStatus ?? res.status.toApiString();
-        });
-        if (res.status != BookingStatus.requested) {
-          _pollingTimer?.cancel();
-        }
-      }
-    } catch (_) {}
+    if (_bookingId != null) return;
+    final args =
+        widget.args ??
+        (ModalRoute.of(context)?.settings.arguments as BookingDetailArgs?);
+    if (args == null) return;
+    _bookingId = args.bookingId;
+    _booking = args.booking;
+    _request = args.request;
+    _refresh();
   }
 
   @override
@@ -104,147 +76,233 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _cancel() async {
-    if (widget.lateCancellation) {
-      final bool? paid = await showLatePenaltySheet(context);
-      if (paid == true && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Reserva cancelada. Se cobró la penalidad.'),
-          ),
-        );
-        Navigator.of(context).pop();
+  Future<void> _refresh() async {
+    final id = _bookingId;
+    if (id == null) return;
+    try {
+      final booking = await _bookingRepository.getBooking(id);
+      if (!mounted) return;
+      setState(() {
+        _booking = booking;
+        _error = null;
+      });
+      await _loadRequest(booking.requestId);
+    } catch (_) {
+      if (mounted && _booking == null) {
+        setState(() => _error = 'No se pudo cargar la reserva.');
       }
-      return;
     }
-    Navigator.of(context).pushNamed(
+    _schedulePolling();
+  }
+
+  Future<void> _loadRequest(String? requestId) async {
+    if (_request != null || requestId == null) return;
+    try {
+      final requests = await _tripRequestRepository.getMyTripRequests();
+      final request = requests.where((r) => r.id == requestId).firstOrNull;
+      if (mounted && request != null) setState(() => _request = request);
+    } catch (_) {
+      // The summary is optional; the booking itself is already shown.
+    }
+  }
+
+  /// Keeps polling while Booking & Pricing is still grouping/confirming.
+  void _schedulePolling() {
+    _pollingTimer?.cancel();
+    final status = _booking?.status;
+    if (!mounted || status == null || !status.isPending) return;
+    _pollingTimer = Timer(_pollEvery, _refresh);
+  }
+
+  String? get _schedule {
+    final request = _request;
+    if (request == null) return null;
+    final date = parseApiDate(request.travelDate);
+    return '${date == null ? request.travelDate : relativeDayLabel(date)}'
+        ' · ${request.window}';
+  }
+
+  Future<void> _cancel() async {
+    await Navigator.of(context).pushNamed(
       CancelBookingScreen.routeName,
-      arguments: {'bookingId': _bookingId},
+      arguments: {
+        'bookingId': _bookingId,
+        if (_request != null) 'route': _request!.route,
+        'schedule': ?_schedule,
+      },
+    );
+    if (mounted) _refresh();
+  }
+
+  void _openBoardingCode() {
+    final pin = _booking?.boardingPin;
+    if (pin == null) return;
+    Navigator.of(context).pushNamed(
+      BoardingCodeScreen.routeName,
+      arguments: BoardingCodeArgs(
+        boardingPin: pin,
+        qrToken: _booking?.qrToken,
+        tripLabel: _schedule,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final booking = _booking;
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('Mi reserva'),
-        actions: [
-          IconButton(
-            onPressed: () {},
-            icon: const Icon(Icons.help_outline),
-            tooltip: 'Ayuda',
-          ),
-          const SizedBox(width: AppSpacing.sm),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Mi reserva')),
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.screenMargin,
-                  AppSpacing.md,
-                  AppSpacing.screenMargin,
-                  AppSpacing.lg,
-                ),
+        child: booking == null
+            ? Center(
+                child: _error == null
+                    ? const CircularProgressIndicator()
+                    : Text(_error!, style: AppTypography.body),
+              )
+            : Column(
                 children: [
-                  _StatusBanner(status: _status, statusText: _statusText),
-                  const SizedBox(height: AppSpacing.md),
-                  const _VehicleCard(),
-                  const SizedBox(height: AppSpacing.md),
-                  const _DriverRow(),
-                  const SizedBox(height: AppSpacing.md),
-                  const _StopsCard(),
-                  const SizedBox(height: AppSpacing.md),
-                  const _ActionsCard(),
-                ],
-              ),
-            ),
-            AppBottomBar(
-              child: SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: OutlinedButton(
-                  onPressed: _cancel,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    side: const BorderSide(color: AppColors.error),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.radiusPill,
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.screenMargin,
+                          AppSpacing.md,
+                          AppSpacing.screenMargin,
+                          AppSpacing.lg,
+                        ),
+                        children: [
+                          _StatusBanner(status: booking.status),
+                          const SizedBox(height: AppSpacing.md),
+                          _SummaryCard(
+                            request: _request,
+                            schedule: _schedule,
+                            booking: booking,
+                          ),
+                          if (booking.boardingPin != null) ...[
+                            const SizedBox(height: AppSpacing.md),
+                            AppCard(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.lg,
+                              ),
+                              child: _ActionRow(
+                                icon: Icons.qr_code_2,
+                                label: 'Mi código de abordaje',
+                                onTap: _openBoardingCode,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    textStyle: AppTypography.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
                   ),
-                  child: const Text('Cancelar reserva'),
-                ),
+                  if (booking.status.isCancellable)
+                    AppBottomBar(
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: OutlinedButton(
+                          onPressed: _cancel,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.error,
+                            side: const BorderSide(color: AppColors.error),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.radiusPill,
+                              ),
+                            ),
+                            textStyle: AppTypography.body.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          child: const Text('Cancelar reserva'),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
 }
 
 class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({this.status = BookingStatus.requested, this.statusText});
+  const _StatusBanner({required this.status});
 
   final BookingStatus status;
-  final String? statusText;
 
   @override
   Widget build(BuildContext context) {
-    String title = 'Reserva solicitada (Procesando)';
-    String detail = 'Esperando confirmación del backend...';
-    Color bgColor = AppColors.accentSoft;
-    Color iconColor = AppColors.warning;
-    IconData icon = Icons.hourglass_top;
-
-    switch (status) {
-      case BookingStatus.confirmed:
-        title = 'Reserva confirmada';
-        detail = 'Sale hoy a las 7:10 a. m. · con Carlos H.';
-        bgColor = AppColors.successSoft;
-        iconColor = AppColors.success;
-        icon = Icons.check_circle_outline;
-        break;
-      case BookingStatus.boarded:
-        title = 'Viaje en abordaje / en curso';
-        detail = '¡Subiste al vehículo!';
-        bgColor = AppColors.primarySoft;
-        iconColor = AppColors.primary;
-        icon = Icons.directions_car;
-        break;
-      case BookingStatus.cancelled:
-        title = 'Reserva cancelada';
-        detail = 'Esta reserva fue cancelada.';
-        bgColor = AppColors.errorSoft;
-        iconColor = AppColors.error;
-        icon = Icons.cancel_outlined;
-        break;
-      default:
-        if (statusText != null) {
-          title = 'Estado: $statusText';
-        }
-        break;
-    }
+    final (
+      String title,
+      String detail,
+      Color bg,
+      Color fg,
+      IconData icon,
+    ) = switch (status) {
+      BookingStatus.requested => (
+        'Reserva solicitada',
+        'Estamos autorizando el pago y apartando tu asiento.',
+        AppColors.accentSoft,
+        AppColors.warning,
+        Icons.hourglass_top,
+      ),
+      BookingStatus.grouped => (
+        'Reserva agrupada',
+        'Ya estás en el grupo del conductor. Falta su confirmación.',
+        AppColors.accentSoft,
+        AppColors.warning,
+        Icons.groups_outlined,
+      ),
+      BookingStatus.confirmed => (
+        'Reserva confirmada',
+        'Muestra tu código de abordaje al subir.',
+        AppColors.successSoft,
+        AppColors.success,
+        Icons.check_circle_outline,
+      ),
+      BookingStatus.boarded || BookingStatus.inProgress => (
+        status.label,
+        '¡Buen viaje!',
+        AppColors.primarySoft,
+        AppColors.primary,
+        Icons.directions_car,
+      ),
+      BookingStatus.completed => (
+        'Viaje completado',
+        'Gracias por viajar con ShareWay.',
+        AppColors.successSoft,
+        AppColors.success,
+        Icons.flag_outlined,
+      ),
+      BookingStatus.cancelled => (
+        'Reserva cancelada',
+        'Esta reserva fue cancelada.',
+        AppColors.errorSoft,
+        AppColors.error,
+        Icons.cancel_outlined,
+      ),
+      BookingStatus.unknown => (
+        'Estado desconocido',
+        'Vuelve a cargar la reserva en unos segundos.',
+        AppColors.surface2,
+        AppColors.ink2,
+        Icons.help_outline,
+      ),
+    };
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: bgColor,
+        color: bg,
         borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: iconColor),
+          Icon(icon, size: 20, color: fg),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -255,7 +313,7 @@ class _StatusBanner extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w600,
-                    color: iconColor,
+                    color: fg,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -276,299 +334,56 @@ class _StatusBanner extends StatelessWidget {
   }
 }
 
-class _VehicleCard extends StatelessWidget {
-  const _VehicleCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          const _CircleIcon(icon: Icons.directions_car_outlined),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  PassengerData.driver.vehicle,
-                  style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  PassengerData.driver.vehicleDetail,
-                  style: const TextStyle(fontSize: 13, color: AppColors.ink2),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          const _PlateBadge(),
-        ],
-      ),
-    );
-  }
-}
-
-class _PlateBadge extends StatelessWidget {
-  const _PlateBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.ink, width: 1.6),
-      ),
-      child: Text(
-        PassengerData.driver.plate,
-        style: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.5,
-          color: AppColors.ink,
-        ),
-      ),
-    );
-  }
-}
-
-class _CircleIcon extends StatelessWidget {
-  const _CircleIcon({required this.icon});
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 44,
-      height: 44,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: AppColors.surface2,
-        shape: BoxShape.circle,
-      ),
-      child: Icon(icon, size: 22, color: AppColors.primaryDark),
-    );
-  }
-}
-
-class _DriverRow extends StatelessWidget {
-  const _DriverRow();
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 21,
-            backgroundColor: AppColors.primarySoft,
-            child: Text(
-              PassengerData.driver.initials,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.primaryDark,
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      PassengerData.driver.name,
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(
-                      Icons.verified,
-                      size: 17,
-                      color: AppColors.success,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    const Icon(Icons.star, size: 15, color: AppColors.accent),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${PassengerData.driver.rating} · '
-                      '${PassengerData.driver.tripsCount} viajes',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.ink2,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const Icon(Icons.chevron_right, color: AppColors.ink3),
-        ],
-      ),
-    );
-  }
-}
-
-class _StopsCard extends StatelessWidget {
-  const _StopsCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final List<TripStop> stops = PassengerData.currentBooking.stops;
-
-    return AppCard(
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 24,
-              child: Column(
-                children: [
-                  const _RingDot(color: AppColors.primary),
-                  const Expanded(child: ColoredBox(color: AppColors.border)),
-                  const _RingDot(color: AppColors.warning),
-                ],
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                children: [
-                  for (int i = 0; i < stops.length; i++)
-                    _StopLine(
-                      title: stops[i].title,
-                      subtitle: stops[i].subtitle,
-                      time: stops[i].time,
-                      spaced: i < stops.length - 1,
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StopLine extends StatelessWidget {
-  const _StopLine({
-    required this.title,
-    required this.subtitle,
-    required this.time,
-    this.spaced = false,
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.request,
+    required this.schedule,
+    required this.booking,
   });
 
-  final String title;
-  final String subtitle;
-  final String time;
-  final bool spaced;
+  final TripRequest? request;
+  final String? schedule;
+  final BookingResponse booking;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: spaced ? 34 : 0),
+    final amount = booking.formattedAmount;
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (schedule != null)
+            Text(
+              schedule!,
+              style: AppTypography.support.copyWith(color: AppColors.ink3),
+            ),
+          const SizedBox(height: 5),
+          Text(
+            request?.route ?? 'Reserva',
+            style: AppTypography.highlightedData.copyWith(fontSize: 19),
+          ),
+          if (request != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              request!.seatsRequested == 1
+                  ? '1 asiento'
+                  : '${request!.seatsRequested} asientos',
+              style: AppTypography.support,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          const Divider(),
+          const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
+              const Expanded(
+                child: Text('Monto autorizado', style: AppTypography.body),
               ),
-              const SizedBox(width: 8),
               Text(
-                time,
-                style: const TextStyle(fontSize: 13, color: AppColors.ink2),
+                amount ?? '—',
+                style: AppTypography.highlightedData.copyWith(fontSize: 19),
               ),
             ],
-          ),
-          const SizedBox(height: 3),
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 13, color: AppColors.ink3),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RingDot extends StatelessWidget {
-  const _RingDot({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 18,
-      height: 18,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        shape: BoxShape.circle,
-        border: Border.all(color: color, width: 5),
-      ),
-    );
-  }
-}
-
-class _ActionsCard extends StatelessWidget {
-  const _ActionsCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      child: Column(
-        children: [
-          _ActionRow(
-            icon: Icons.qr_code_2,
-            label: 'Mi código de abordaje',
-            onTap: () =>
-                Navigator.of(context).pushNamed(BoardingCodeScreen.routeName),
-          ),
-          const Divider(),
-          _ActionRow(
-            icon: Icons.share,
-            label: 'Compartir mi ubicación',
-            onTap: () =>
-                Navigator.of(context).pushNamed('/passenger/share-location'),
-          ),
-          const Divider(),
-          _ActionRow(
-            icon: Icons.navigation_outlined,
-            label: 'Seguir el viaje en el mapa',
-            onTap: () =>
-                Navigator.of(context).pushNamed('/passenger/live-trip'),
           ),
         ],
       ),

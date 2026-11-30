@@ -1,80 +1,68 @@
+import '../../shared/data/api_format.dart';
+import '../../shared/data/places.dart';
 import '../../shared/data/shareway_api_client.dart';
 import '../models/trip_request_models.dart';
 
+/// Trip Planning `/trip-requests` (PASSENGER). The backend takes the
+/// passenger from the token, and `GET` only returns their own requests.
 class TripRequestRepository {
-  TripRequestRepository({required this.client, required this.userId});
+  TripRequestRepository({required this.client});
 
   final ShareWayApiClient client;
 
-  /// Id of the signed-in passenger.
-  final String userId;
-
-  /// Crea una nueva solicitud de viaje (POST /trip-requests).
+  /// `POST /trip-requests`. The zone is the one of the [origin] district:
+  /// Trip Planning only matches drivers that publish a departure for it.
   Future<TripRequest> createTripRequest({
-    required String originLabel,
-    required String destinationLabel,
-    required String travelDate,
+    required Place origin,
+    required Place destination,
+    required DateTime travelDate,
     required String earliestDeparture,
     required String latestDeparture,
     int seatsRequested = 1,
-    String operationZone = 'LIMA_METROPOLITANA',
-    double? originLat,
-    double? originLng,
-    double? destLat,
-    double? destLng,
   }) async {
-    final payload = <String, Object?>{
-      'passengerId': userId,
-      'originLabel': originLabel,
-      'destinationLabel': destinationLabel,
-      'operationZone': operationZone,
-      'travelDate': travelDate,
+    if (origin.id == destination.id) {
+      throw ArgumentError('El origen y el destino deben ser distintos.');
+    }
+    final response = await client.postMap('/api/v1/trip-requests', {
+      'originLabel': origin.label,
+      'destinationLabel': destination.label,
+      'operationZone': origin.operationZone,
+      'originLat': origin.lat,
+      'originLng': origin.lng,
+      'destinationLat': destination.lat,
+      'destinationLng': destination.lng,
+      'travelDate': apiDate(travelDate),
       'earliestDeparture': earliestDeparture,
       'latestDeparture': latestDeparture,
       'seatsRequested': seatsRequested,
-      'originLat': ?originLat,
-      'originLng': ?originLng,
-      'destLat': ?destLat,
-      'destLng': ?destLng,
-    };
-
-    final response = await client.postMap('/api/v1/trip-requests', payload);
+    });
     return TripRequest.fromJson(response);
   }
 
-  /// Obtiene las solicitudes de viaje registradas del pasajero actual.
+  /// `GET /trip-requests`: the signed-in passenger's requests.
   Future<List<TripRequest>> getMyTripRequests() async {
     final response = await client.getList('/api/v1/trip-requests');
-    final list = response
+    return response
         .whereType<Map<String, dynamic>>()
         .map(TripRequest.fromJson)
         .toList();
-    if (userId.isEmpty) return list;
-    return list
-        .where((req) => req.passengerId == userId || req.passengerId.isEmpty)
-        .toList();
   }
 
-  /// Genera las propuestas de coincidencia para una solicitud de viaje.
+  /// Asks the matching engine for proposals for this request.
   Future<List<MatchProposal>> generateMatchProposals(String requestId) async {
-    final response = await client.postList(
-      '/api/v1/trip-requests/${Uri.encodeComponent(requestId)}/match-proposals',
-      const {},
-    );
-    return response
-        .whereType<Map<String, dynamic>>()
-        .map(MatchProposal.fromJson)
-        .toList();
+    final response = await client.postList(_proposalsPath(requestId), const {});
+    return _proposals(response);
   }
 
-  /// Obtiene las propuestas de coincidencia ya generadas.
-  Future<List<MatchProposal>> getMatchProposals(String requestId) async {
-    final response = await client.getList(
-      '/api/v1/trip-requests/${Uri.encodeComponent(requestId)}/match-proposals',
-    );
-    return response
-        .whereType<Map<String, dynamic>>()
-        .map(MatchProposal.fromJson)
-        .toList();
-  }
+  /// Proposals already generated for this request.
+  Future<List<MatchProposal>> getMatchProposals(String requestId) async =>
+      _proposals(await client.getList(_proposalsPath(requestId)));
+
+  String _proposalsPath(String requestId) =>
+      '/api/v1/trip-requests/${Uri.encodeComponent(requestId)}/match-proposals';
+
+  List<MatchProposal> _proposals(List<dynamic> values) => values
+      .whereType<Map<String, dynamic>>()
+      .map(MatchProposal.fromJson)
+      .toList();
 }

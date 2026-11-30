@@ -1,4 +1,28 @@
-/// Solicitud de viaje del pasajero.
+import '../../shared/data/api_format.dart';
+
+/// Status of a trip request (TripRequestStatus).
+enum TripRequestStatus {
+  pendingMatch('PENDING_MATCH', 'Buscando conductor'),
+  proposed('PROPOSED', 'Con propuestas'),
+  confirmed('CONFIRMED', 'Confirmada'),
+  cancelled('CANCELLED', 'Cancelada'),
+  unknown('', 'Desconocido');
+
+  const TripRequestStatus(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+
+  static TripRequestStatus fromApi(Object? value) {
+    for (final status in values) {
+      if (status != unknown && status.apiValue == value) return status;
+    }
+    return unknown;
+  }
+}
+
+/// TripRequestResponse of Trip Planning (`/trip-requests`). The backend takes
+/// the passenger from the token.
 class TripRequest {
   const TripRequest({
     required this.id,
@@ -10,125 +34,99 @@ class TripRequest {
     required this.earliestDeparture,
     required this.latestDeparture,
     required this.seatsRequested,
-    this.status = 'PENDING',
-    this.originLat,
-    this.originLng,
-    this.destLat,
-    this.destLng,
+    required this.status,
+    this.createdAt,
   });
 
-  factory TripRequest.fromJson(Map<String, dynamic> json) {
-    return TripRequest(
-      id: json['id']?.toString() ?? json['requestId']?.toString() ?? '',
-      passengerId: json['passengerId']?.toString() ?? '',
-      originLabel:
-          json['originLabel']?.toString() ?? json['origin']?.toString() ?? '',
-      destinationLabel:
-          json['destinationLabel']?.toString() ??
-          json['destination']?.toString() ??
-          '',
-      operationZone: json['operationZone']?.toString() ?? 'LIMA_METROPOLITANA',
-      travelDate: json['travelDate']?.toString() ?? '',
-      earliestDeparture: json['earliestDeparture']?.toString() ?? '',
-      latestDeparture: json['latestDeparture']?.toString() ?? '',
-      seatsRequested: (json['seatsRequested'] as num?)?.toInt() ?? 1,
-      status: json['status']?.toString() ?? 'PENDING',
-      originLat: (json['originLat'] as num?)?.toDouble(),
-      originLng: (json['originLng'] as num?)?.toDouble(),
-      destLat: (json['destLat'] as num?)?.toDouble(),
-      destLng: (json['destLng'] as num?)?.toDouble(),
-    );
-  }
+  factory TripRequest.fromJson(Map<String, dynamic> json) => TripRequest(
+    id: jsonString(json['id']),
+    passengerId: jsonString(json['passengerId']),
+    originLabel: jsonString(json['originLabel']),
+    destinationLabel: jsonString(json['destinationLabel']),
+    operationZone: jsonString(json['operationZone']),
+    travelDate: jsonString(json['travelDate']),
+    earliestDeparture: hhmm(json['earliestDeparture']),
+    latestDeparture: hhmm(json['latestDeparture']),
+    seatsRequested: jsonInt(json['seatsRequested']) ?? 1,
+    status: TripRequestStatus.fromApi(json['status']),
+    createdAt: jsonOptionalString(json['createdAt']),
+  );
 
   final String id;
   final String passengerId;
   final String originLabel;
   final String destinationLabel;
   final String operationZone;
+
+  /// `YYYY-MM-DD`.
   final String travelDate;
+
+  /// `HH:mm`.
   final String earliestDeparture;
+
+  /// `HH:mm`.
   final String latestDeparture;
   final int seatsRequested;
-  final String status;
-  final double? originLat;
-  final double? originLng;
-  final double? destLat;
-  final double? destLng;
+  final TripRequestStatus status;
+  final String? createdAt;
+
+  String get route => '$originLabel → $destinationLabel';
+  String get window => '$earliestDeparture – $latestDeparture';
 }
 
-/// Propuesta de coincidencia (MatchProposal) generada por el backend.
+/// MatchProposalResponse: a driver departure matched with the request.
+/// [groupId] is the id of the driver's availability and is what the fare
+/// estimate and the booking need.
 class MatchProposal {
   const MatchProposal({
     required this.id,
-    required this.requestId,
     required this.groupId,
     required this.driverId,
-    required this.driverName,
-    required this.driverRating,
+    required this.availableDate,
+    required this.startTime,
+    required this.endTime,
     required this.estimatedFare,
     required this.estimatedDurationMinutes,
-    required this.departureTime,
-    required this.seatsAvailable,
-    required this.seatsTotal,
-    this.vehicleInfo,
-    this.originLabel,
-    this.destinationLabel,
+    required this.status,
+    this.createdAt,
   });
 
-  factory MatchProposal.fromJson(Map<String, dynamic> json) {
-    final driverObj = json['driver'] is Map<String, dynamic>
-        ? json['driver'] as Map<String, dynamic>
-        : null;
-
-    return MatchProposal(
-      id: json['id']?.toString() ?? json['proposalId']?.toString() ?? '',
-      requestId: json['requestId']?.toString() ?? '',
-      groupId:
-          json['groupId']?.toString() ?? json['tripGroupId']?.toString() ?? '',
-      driverId:
-          json['driverId']?.toString() ?? driverObj?['id']?.toString() ?? '',
-      driverName:
-          json['driverName']?.toString() ??
-          driverObj?['name']?.toString() ??
-          driverObj?['fullName']?.toString() ??
-          'Conductor',
-      driverRating:
-          (json['driverRating'] as num?)?.toDouble() ??
-          (driverObj?['rating'] as num?)?.toDouble() ??
-          4.8,
-      estimatedFare:
-          (json['estimatedFare'] as num?)?.toDouble() ??
-          (json['amount'] as num?)?.toDouble() ??
-          7.50,
-      estimatedDurationMinutes:
-          (json['estimatedDurationMinutes'] as num?)?.toInt() ??
-          (json['durationMinutes'] as num?)?.toInt() ??
-          25,
-      departureTime:
-          json['departureTime']?.toString() ??
-          json['time']?.toString() ??
-          '07:10',
-      seatsAvailable: (json['seatsAvailable'] as num?)?.toInt() ?? 1,
-      seatsTotal: (json['seatsTotal'] as num?)?.toInt() ?? 4,
-      vehicleInfo:
-          json['vehicleInfo']?.toString() ?? driverObj?['vehicle']?.toString(),
-      originLabel: json['originLabel']?.toString(),
-      destinationLabel: json['destinationLabel']?.toString(),
-    );
-  }
+  factory MatchProposal.fromJson(Map<String, dynamic> json) => MatchProposal(
+    id: jsonString(json['id']),
+    groupId: jsonString(json['groupId']),
+    driverId: jsonString(json['driverId']),
+    availableDate: jsonString(json['availableDate']),
+    startTime: hhmm(json['startTime']),
+    endTime: hhmm(json['endTime']),
+    estimatedFare: jsonDouble(json['estimatedFare']),
+    estimatedDurationMinutes: jsonInt(json['estimatedDurationMinutes']),
+    status: jsonString(json['status']),
+    createdAt: jsonOptionalString(json['createdAt']),
+  );
 
   final String id;
-  final String requestId;
+
+  /// Empty for proposals generated before groups were tracked: those cannot
+  /// be booked.
   final String groupId;
   final String driverId;
-  final String driverName;
-  final double driverRating;
-  final double estimatedFare;
-  final int estimatedDurationMinutes;
-  final String departureTime;
-  final int seatsAvailable;
-  final int seatsTotal;
-  final String? vehicleInfo;
-  final String? originLabel;
-  final String? destinationLabel;
+
+  /// `YYYY-MM-DD`.
+  final String availableDate;
+
+  /// `HH:mm`.
+  final String startTime;
+
+  /// `HH:mm`.
+  final String endTime;
+  final double? estimatedFare;
+  final int? estimatedDurationMinutes;
+
+  /// `PROPOSED`, `ACCEPTED`, `EXPIRED` or `REJECTED`.
+  final String status;
+  final String? createdAt;
+
+  bool get canBeBooked =>
+      groupId.isNotEmpty && status != 'EXPIRED' && status != 'REJECTED';
+  String get window => '$startTime – $endTime';
 }

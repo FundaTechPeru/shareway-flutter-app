@@ -6,18 +6,37 @@ import '../../../../shared/theme/app_typography.dart';
 import '../../../../shared/widgets/app_bottom_bar.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
-import '../../../data/bookings_data.dart';
-import '../../../data/passenger_data.dart';
 import '../../widgets/fake_qr_code.dart';
 
 /// PAS-11 · Mi código de abordaje (PIN y QR)
+/// Arguments of [BoardingCodeScreen]: the codes of a confirmed booking.
+class BoardingCodeArgs {
+  const BoardingCodeArgs({
+    required this.boardingPin,
+    this.qrToken,
+    this.tripLabel,
+  });
+
+  /// 6-digit PIN the driver types to validate the boarding.
+  final String boardingPin;
+  final String? qrToken;
+
+  /// e.g. "Hoy · 07:00 – 09:00".
+  final String? tripLabel;
+}
+
 class BoardingCodeScreen extends StatelessWidget {
-  const BoardingCodeScreen({super.key});
+  const BoardingCodeScreen({super.key, this.args});
 
   static const String routeName = '/passenger/boarding-code';
 
+  /// Overrides the route arguments (tests).
+  final BoardingCodeArgs? args;
+
   @override
   Widget build(BuildContext context) {
+    final code =
+        args ?? ModalRoute.of(context)?.settings.arguments as BoardingCodeArgs?;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(title: const Text('Código de abordaje')),
@@ -34,7 +53,16 @@ class BoardingCodeScreen extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    const _CodeCard(),
+                    if (code == null)
+                      const Padding(
+                        padding: EdgeInsets.all(AppSpacing.xl),
+                        child: Text(
+                          'Tu código aparece cuando la reserva esté confirmada.',
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    else
+                      _CodeCard(code: code),
                     const SizedBox(height: AppSpacing.md),
                     Container(
                       width: double.infinity,
@@ -95,11 +123,13 @@ class BoardingCodeScreen extends StatelessWidget {
 }
 
 class _CodeCard extends StatelessWidget {
-  const _CodeCard();
+  const _CodeCard({required this.code});
+
+  final BoardingCodeArgs code;
 
   @override
   Widget build(BuildContext context) {
-    final BoardingCode code = BookingsData.boardingCode;
+    final digits = code.boardingPin.split('');
     return AppCard(
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 22, AppSpacing.lg, 20),
       child: Column(
@@ -113,27 +143,30 @@ class _CodeCard extends StatelessWidget {
               color: AppColors.ink,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            '${code.date} · ${code.time} · auto ${PassengerData.driver.plate}',
-            textAlign: TextAlign.center,
-            style: AppTypography.support,
-          ),
+          if (code.tripLabel != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              code.tripLabel!,
+              textAlign: TextAlign.center,
+              style: AppTypography.support,
+            ),
+          ],
           const SizedBox(height: AppSpacing.lg),
-          const FakeQrCode(size: 214),
+          FakeQrCode(
+            size: 214,
+            seed: (code.qrToken ?? code.boardingPin).hashCode,
+          ),
           const SizedBox(height: AppSpacing.lg),
           const _LabeledDivider(label: 'o dicta tu PIN'),
           const SizedBox(height: AppSpacing.lg),
-          const Row(
+          Row(
+            key: const ValueKey('boarding-pin'),
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _PinBox('4'),
-              SizedBox(width: AppSpacing.md),
-              _PinBox('7'),
-              SizedBox(width: AppSpacing.md),
-              _PinBox('2'),
-              SizedBox(width: AppSpacing.md),
-              _PinBox('9'),
+              for (var i = 0; i < digits.length; i++) ...[
+                if (i > 0) const SizedBox(width: AppSpacing.sm),
+                _PinBox(digits[i]),
+              ],
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -185,8 +218,8 @@ class _PinBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 58,
-      height: 62,
+      width: 44,
+      height: 56,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: AppColors.surface,

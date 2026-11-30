@@ -9,7 +9,6 @@ import '../../../../shared/theme/app_typography.dart';
 import '../../../../shared/widgets/app_bottom_bar.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
-import '../../../data/bookings_data.dart';
 
 /// PAS-14 · Cancelar reserva
 class CancelBookingScreen extends StatefulWidget {
@@ -24,9 +23,10 @@ class CancelBookingScreen extends StatefulWidget {
 class _CancelBookingScreenState extends State<CancelBookingScreen> {
   late final BookingRepository _bookingRepository = BookingRepository(
     client: SessionScope.read(context).client,
-    userId: SessionScope.read(context).userId,
   );
   String? _bookingId;
+  String? _route;
+  String? _schedule;
   int _reason = 0;
 
   static const List<String> _reasons = [
@@ -42,6 +42,8 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
     final args = ModalRoute.of(context)?.settings.arguments;
     if (args is Map<String, dynamic>) {
       _bookingId = args['bookingId']?.toString();
+      _route = args['route']?.toString();
+      _schedule = args['schedule']?.toString();
     }
   }
 
@@ -72,9 +74,8 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
 
     if (_bookingId == null || _bookingId!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Reserva cancelada (modo local).')),
+        const SnackBar(content: Text('No encontramos la reserva a cancelar.')),
       );
-      Navigator.of(context).pop();
       return;
     }
 
@@ -132,7 +133,8 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const _TripCard(),
+                    if (_route != null)
+                      _TripCard(route: _route!, schedule: _schedule),
                     const SizedBox(height: AppSpacing.md),
                     Container(
                       width: double.infinity,
@@ -286,36 +288,27 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
 }
 
 class _TripCard extends StatelessWidget {
-  const _TripCard();
+  const _TripCard({required this.route, this.schedule});
+
+  final String route;
+  final String? schedule;
 
   @override
   Widget build(BuildContext context) {
-    final TripSummary trip = BookingsData.cancelTrip;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (schedule != null) ...[
+            Text(
+              schedule!,
+              style: AppTypography.support.copyWith(color: AppColors.ink3),
+            ),
+            const SizedBox(height: 5),
+          ],
           Text(
-            trip.schedule,
-            style: AppTypography.support.copyWith(color: AppColors.ink3),
-          ),
-          SizedBox(height: 5),
-          Text(
-            trip.route,
-            style: AppTypography.highlightedData.copyWith(fontSize: 21),
-          ),
-          SizedBox(height: AppSpacing.sm),
-          Row(
-            children: [
-              Icon(Icons.location_on, size: 17, color: AppColors.warning),
-              SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Recojo: ${trip.pickup}',
-                  style: AppTypography.support,
-                ),
-              ),
-            ],
+            route,
+            style: AppTypography.highlightedData.copyWith(fontSize: 19),
           ),
         ],
       ),

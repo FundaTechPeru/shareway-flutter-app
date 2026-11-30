@@ -1,4 +1,6 @@
-/// Estimación de tarifa retornado por GET /fares/estimate?groupId={uuid}.
+import '../../shared/data/api_format.dart';
+
+/// FareEstimateResponse of `GET /fares/estimate?groupId={uuid}`.
 class FareEstimate {
   const FareEstimate({
     required this.amount,
@@ -6,17 +8,15 @@ class FareEstimate {
     this.ruleVersion,
   });
 
-  factory FareEstimate.fromJson(Map<String, dynamic> json) {
-    return FareEstimate(
-      amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
-      currency: json['currency']?.toString() ?? 'PEN',
-      ruleVersion: json['ruleVersion']?.toString(),
-    );
-  }
+  factory FareEstimate.fromJson(Map<String, dynamic> json) => FareEstimate(
+    amount: jsonDouble(json['amount']) ?? 0,
+    currency: jsonOptionalString(json['currency']) ?? 'PEN',
+    ruleVersion: jsonInt(json['ruleVersion']),
+  );
 
   final double amount;
   final String currency;
-  final String? ruleVersion;
+  final int? ruleVersion;
 
-  String get formattedPrice => '$currency ${amount.toStringAsFixed(2)}';
+  String get formattedPrice => formatMoney(amount, currency);
 }
