@@ -1,22 +1,18 @@
-import '../../core/network/api_client.dart';
+import '../../shared/data/shareway_api_client.dart';
 import '../models/payment_models.dart';
 
 class PaymentMethodRepository {
-  PaymentMethodRepository({ApiClient? apiClient})
-    : _apiClient = apiClient ?? ApiClient.instance;
+  PaymentMethodRepository({required this.client});
 
-  final ApiClient _apiClient;
+  final ShareWayApiClient client;
 
   /// Obtiene la lista de métodos de pago activos (GET /payment-methods).
   Future<List<PaymentMethodItem>> getPaymentMethods() async {
-    final response = await _apiClient.get('/payment-methods');
-    if (response is List) {
-      return response
-          .whereType<Map<String, dynamic>>()
-          .map((e) => PaymentMethodItem.fromJson(e))
-          .toList();
-    }
-    return [];
+    final response = await client.getList('/api/v1/payment-methods');
+    return response
+        .whereType<Map<String, dynamic>>()
+        .map(PaymentMethodItem.fromJson)
+        .toList();
   }
 
   /// Registra una nueva tarjeta con cardToken (POST /payment-methods).
@@ -28,21 +24,17 @@ class PaymentMethodRepository {
     required int expMonth,
     required int expYear,
   }) async {
-    final response = await _apiClient.post(
-      '/payment-methods',
-      data: {
-        'cardToken': cardToken,
-        'brand': brand,
-        'last4': last4,
-        'expMonth': expMonth,
-        'expYear': expYear,
-      },
-    );
-    return PaymentMethodItem.fromJson(response as Map<String, dynamic>);
+    final response = await client.postMap('/api/v1/payment-methods', {
+      'cardToken': cardToken,
+      'brand': brand,
+      'last4': last4,
+      'expMonth': expMonth,
+      'expYear': expYear,
+    });
+    return PaymentMethodItem.fromJson(response);
   }
 
   /// Desactiva/elimina un método de pago (DELETE /payment-methods/{id}).
-  Future<void> deletePaymentMethod(String id) async {
-    await _apiClient.delete('/payment-methods/$id');
-  }
+  Future<void> deletePaymentMethod(String id) =>
+      client.delete('/api/v1/payment-methods/${Uri.encodeComponent(id)}');
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../auth/application/session_controller.dart';
 import 'dart:async';
 
 import '../../../models/booking_models.dart';
@@ -36,7 +37,10 @@ class BookingDetailScreen extends StatefulWidget {
 }
 
 class _BookingDetailScreenState extends State<BookingDetailScreen> {
-  final BookingRepository _bookingRepository = BookingRepository();
+  late final BookingRepository _bookingRepository = BookingRepository(
+    client: SessionScope.read(context).client,
+    userId: SessionScope.read(context).userId,
+  );
   Timer? _pollingTimer;
 
   String? _bookingId;

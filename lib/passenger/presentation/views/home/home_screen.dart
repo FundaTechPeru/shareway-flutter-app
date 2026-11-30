@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../models/auth_models.dart';
-import '../../../repositories/auth_repository.dart';
+import '../../../../auth/application/session_controller.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
@@ -171,36 +170,14 @@ class _EmptyRoutes extends StatelessWidget {
   }
 }
 
-class _Header extends StatefulWidget {
+class _Header extends StatelessWidget {
   const _Header();
 
   @override
-  State<_Header> createState() => _HeaderState();
-}
-
-class _HeaderState extends State<_Header> {
-  final AuthRepository _authRepository = AuthRepository();
-  UserProfile? _userProfile;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadProfile();
-  }
-
-  Future<void> _loadProfile() async {
-    try {
-      final profile = await _authRepository.getProfile();
-      if (mounted) {
-        setState(() => _userProfile = profile);
-      }
-    } catch (_) {}
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final name = _userProfile?.fullName.isNotEmpty == true
-        ? _userProfile!.fullName.split(' ')[0]
+    final fullName = SessionScope.of(context).account?.fullName.trim() ?? '';
+    final name = fullName.isNotEmpty
+        ? fullName.split(RegExp(r'\s+')).first
         : PassengerData.account.name;
 
     return Container(

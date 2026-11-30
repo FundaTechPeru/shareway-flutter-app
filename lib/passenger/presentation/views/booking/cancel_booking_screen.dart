@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../../auth/application/session_controller.dart';
 import '../../../repositories/booking_repository.dart';
-import '../../../../core/network/api_exception.dart';
+import '../../../../shared/data/shareway_api_client.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
@@ -21,7 +22,10 @@ class CancelBookingScreen extends StatefulWidget {
 }
 
 class _CancelBookingScreenState extends State<CancelBookingScreen> {
-  final BookingRepository _bookingRepository = BookingRepository();
+  late final BookingRepository _bookingRepository = BookingRepository(
+    client: SessionScope.read(context).client,
+    userId: SessionScope.read(context).userId,
+  );
   String? _bookingId;
   int _reason = 0;
 
@@ -97,7 +101,7 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
           ],
         ),
       );
-    } on ApiException catch (e) {
+    } on ShareWayApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.message)));

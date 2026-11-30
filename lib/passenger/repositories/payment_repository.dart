@@ -1,27 +1,25 @@
-import '../../core/network/api_client.dart';
+import '../../shared/data/shareway_api_client.dart';
 import '../models/payment_models.dart';
 
 class PaymentRepository {
-  PaymentRepository({ApiClient? apiClient})
-    : _apiClient = apiClient ?? ApiClient.instance;
+  PaymentRepository({required this.client});
 
-  final ApiClient _apiClient;
+  final ShareWayApiClient client;
 
   /// Obtiene el historial de pagos propios (GET /payments/me).
   Future<List<PaymentItem>> getMyPayments() async {
-    final response = await _apiClient.get('/payments/me');
-    if (response is List) {
-      return response
-          .whereType<Map<String, dynamic>>()
-          .map((e) => PaymentItem.fromJson(e))
-          .toList();
-    }
-    return [];
+    final response = await client.getList('/api/v1/payments/me');
+    return response
+        .whereType<Map<String, dynamic>>()
+        .map(PaymentItem.fromJson)
+        .toList();
   }
 
   /// Obtiene el detalle de un pago propio (GET /payments/me/{id}).
   Future<PaymentItem> getPaymentDetail(String paymentId) async {
-    final response = await _apiClient.get('/payments/me/$paymentId');
-    return PaymentItem.fromJson(response as Map<String, dynamic>);
+    final response = await client.getMap(
+      '/api/v1/payments/me/${Uri.encodeComponent(paymentId)}',
+    );
+    return PaymentItem.fromJson(response);
   }
 }

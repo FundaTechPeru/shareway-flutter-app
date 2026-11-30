@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../auth/application/session_controller.dart';
 import '../../../repositories/payment_repository.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
@@ -19,7 +20,9 @@ class TripReceiptScreen extends StatefulWidget {
 }
 
 class _TripReceiptScreenState extends State<TripReceiptScreen> {
-  final PaymentRepository _paymentRepository = PaymentRepository();
+  late final PaymentRepository _paymentRepository = PaymentRepository(
+    client: SessionScope.read(context).client,
+  );
 
   @override
   void didChangeDependencies() {

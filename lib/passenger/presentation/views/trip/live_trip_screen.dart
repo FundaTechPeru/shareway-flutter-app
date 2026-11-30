@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../auth/application/session_controller.dart';
 import '../../../repositories/trip_repository.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
@@ -20,7 +21,9 @@ class LiveTripScreen extends StatefulWidget {
 }
 
 class _LiveTripScreenState extends State<LiveTripScreen> {
-  final TripRepository _tripRepository = TripRepository();
+  late final TripRepository _tripRepository = TripRepository(
+    client: SessionScope.read(context).client,
+  );
   String? _tripId;
 
   @override

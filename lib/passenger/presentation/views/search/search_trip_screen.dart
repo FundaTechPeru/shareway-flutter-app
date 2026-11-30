@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../../auth/application/session_controller.dart';
 import '../../../repositories/trip_request_repository.dart';
-import '../../../../core/network/api_exception.dart';
+import '../../../../shared/data/shareway_api_client.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
@@ -25,7 +26,11 @@ class SearchTripScreen extends StatefulWidget {
 class _SearchTripScreenState extends State<SearchTripScreen> {
   static const List<String> _days = ['Hoy', 'Mañana', 'Jue 8', 'Vie 9'];
 
-  final TripRequestRepository _tripRequestRepository = TripRequestRepository();
+  late final TripRequestRepository _tripRequestRepository =
+      TripRequestRepository(
+        client: SessionScope.read(context).client,
+        userId: SessionScope.read(context).userId,
+      );
 
   int _day = 0;
   int _seats = 1;
@@ -66,7 +71,7 @@ class _SearchTripScreenState extends State<SearchTripScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e is ApiException
+        _errorMessage = e is ShareWayApiException
             ? e.message
             : 'Error al buscar viajes. Intenta nuevamente.';
       });

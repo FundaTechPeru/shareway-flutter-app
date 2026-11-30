@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../auth/application/session_controller.dart';
 import '../../../models/trip_request_models.dart';
 import '../../../repositories/trip_request_repository.dart';
 import '../../../../shared/theme/app_colors.dart';
@@ -25,7 +26,10 @@ class SearchResultsScreen extends StatefulWidget {
 }
 
 class _SearchResultsScreenState extends State<SearchResultsScreen> {
-  final TripRequestRepository _repository = TripRequestRepository();
+  late final TripRequestRepository _repository = TripRequestRepository(
+    client: SessionScope.read(context).client,
+    userId: SessionScope.read(context).userId,
+  );
   List<MatchProposal> _proposals = [];
   String? _requestId;
   bool _isLoading = false;

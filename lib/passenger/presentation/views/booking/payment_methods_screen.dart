@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../../auth/application/session_controller.dart';
 import '../../../models/payment_models.dart';
 import '../../../repositories/payment_method_repository.dart';
-import '../../../../core/network/api_exception.dart';
+import '../../../../shared/data/shareway_api_client.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
@@ -21,7 +22,9 @@ class PaymentMethodsScreen extends StatefulWidget {
 }
 
 class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
-  final PaymentMethodRepository _repository = PaymentMethodRepository();
+  late final PaymentMethodRepository _repository = PaymentMethodRepository(
+    client: SessionScope.read(context).client,
+  );
   List<PaymentMethodItem> _cards = [];
   bool _isLoading = true;
   String? _errorMessage;
@@ -50,7 +53,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = e is ApiException
+          _errorMessage = e is ShareWayApiException
               ? e.message
               : 'Error al cargar métodos de pago';
           _isLoading = false;
@@ -68,7 +71,9 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            e is ApiException ? e.message : 'No se pudo eliminar la tarjeta',
+            e is ShareWayApiException
+                ? e.message
+                : 'No se pudo eliminar la tarjeta',
           ),
         ),
       );
@@ -143,7 +148,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
-                      e is ApiException
+                      e is ShareWayApiException
                           ? e.message
                           : 'Error al registrar la tarjeta',
                     ),

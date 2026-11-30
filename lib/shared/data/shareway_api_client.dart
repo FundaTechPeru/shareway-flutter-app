@@ -15,13 +15,23 @@ class ShareWayApiException implements Exception {
 }
 
 class ShareWayApiClient {
-  ShareWayApiClient({required String baseUrl, http.Client? client})
+  ShareWayApiClient({String baseUrl = defaultBaseUrl, http.Client? client})
     : _baseUri = _normalizeBaseUrl(baseUrl),
       _client = client ?? http.Client();
+
+  /// Gateway URL, overridable with `--dart-define=SHAREWAY_API_BASE_URL=...`.
+  static const String defaultBaseUrl = String.fromEnvironment(
+    'SHAREWAY_API_BASE_URL',
+    defaultValue: 'https://shareway-api-gateway.onrender.com',
+  );
 
   final Uri _baseUri;
   final http.Client _client;
   String? bearerToken;
+
+  /// Called when an authenticated request is rejected with `401`, so the
+  /// session can be closed. Public auth routes never trigger it.
+  void Function()? onUnauthorized;
 
   static Uri _normalizeBaseUrl(String value) {
     final trimmed = value.trim();
@@ -46,9 +56,25 @@ class ShareWayApiClient {
     String path,
     Map<String, Object?> body, {
     bool authenticated = true,
+    Map<String, String> headers = const {},
   }) async => _expectMap(
-    await _send('POST', path, body: body, authenticated: authenticated),
+    await _send(
+      'POST',
+      path,
+      body: body,
+      authenticated: authenticated,
+      headers: headers,
+    ),
   );
+
+  Future<List<dynamic>> postList(
+    String path,
+    Map<String, Object?> body,
+  ) async => _expectList(await _send('POST', path, body: body));
+
+  Future<void> delete(String path) async {
+    await _send('DELETE', path);
+  }
 
   Future<Map<String, dynamic>> putMap(
     String path,
@@ -80,14 +106,7 @@ class ShareWayApiClient {
         .send(request)
         .timeout(const Duration(seconds: 25));
     final response = await http.Response.fromStream(streamed);
-    final decoded = _decode(response);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ShareWayApiException(
-        response.statusCode,
-        _errorMessage(decoded, response.statusCode),
-      );
-    }
-    return _expectMap(decoded);
+    return _expectMap(_handle(response, authenticated: true));
   }
 
   Future<dynamic> _send(
@@ -95,22 +114,38 @@ class ShareWayApiClient {
     String path, {
     Map<String, Object?>? body,
     bool authenticated = true,
+    Map<String, String> headers = const {},
   }) async {
-    final headers = <String, String>{'Accept': 'application/json'};
-    if (body != null) headers['Content-Type'] = 'application/json';
+    final requestHeaders = <String, String>{
+      'Accept': 'application/json',
+      ...headers,
+    };
+    if (body != null) requestHeaders['Content-Type'] = 'application/json';
     final token = bearerToken;
     if (authenticated && token != null && token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $token';
+      requestHeaders['Authorization'] = 'Bearer $token';
     }
 
-    final request = http.Request(method, _uri(path))..headers.addAll(headers);
+    final request = http.Request(method, _uri(path))
+      ..headers.addAll(requestHeaders);
     if (body != null) request.body = jsonEncode(body);
     final streamed = await _client
         .send(request)
         .timeout(const Duration(seconds: 25));
     final response = await http.Response.fromStream(streamed);
+    return _handle(response, authenticated: authenticated);
+  }
+
+  dynamic _handle(http.Response response, {required bool authenticated}) {
     final decoded = _decode(response);
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final token = bearerToken;
+      if (response.statusCode == 401 &&
+          authenticated &&
+          token != null &&
+          token.isNotEmpty) {
+        onUnauthorized?.call();
+      }
       throw ShareWayApiException(
         response.statusCode,
         _errorMessage(decoded, response.statusCode),

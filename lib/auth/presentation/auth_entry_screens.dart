@@ -5,6 +5,7 @@ import '../../driver/domain/driver_api_models.dart';
 import '../../shared/data/shareway_api_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/shareway_components.dart';
+import 'auth_feedback.dart';
 
 class ShareWaySplashScreen extends StatelessWidget {
   const ShareWaySplashScreen({super.key});
@@ -130,8 +131,8 @@ class ShareWayWelcomeScreen extends StatelessWidget {
   );
 }
 
-class DriverRegistrationScreen extends StatefulWidget {
-  const DriverRegistrationScreen({
+class AccountRegistrationScreen extends StatefulWidget {
+  const AccountRegistrationScreen({
     super.key,
     required this.onRegister,
     required this.onContinue,
@@ -151,18 +152,17 @@ class DriverRegistrationScreen extends StatefulWidget {
   onContinue;
 
   @override
-  State<DriverRegistrationScreen> createState() =>
-      _DriverRegistrationScreenState();
+  State<AccountRegistrationScreen> createState() =>
+      _AccountRegistrationScreenState();
 }
 
-class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
+class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _fullName = TextEditingController();
   final _email = TextEditingController();
   final _phone = TextEditingController();
   final _password = TextEditingController();
   final _code = TextEditingController();
-  bool _isDriver = true;
   bool _acceptTerms = false;
   bool _hidePassword = true;
   bool _phoneStep = false;
@@ -181,12 +181,6 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
 
   Future<void> _submitRegistration() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    if (!_isDriver) {
-      setState(
-        () => _error = 'Esta versión de ShareWay está enfocada en conductores.',
-      );
-      return;
-    }
     if (!_acceptTerms) {
       setState(
         () =>
@@ -211,7 +205,7 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
         setState(() {
           _error = error is ShareWayApiException && error.statusCode == 409
               ? 'Ya existe una cuenta con ese correo.'
-              : _registrationError(error);
+              : friendlyAuthMessage(error);
         });
       }
     } finally {
@@ -231,7 +225,7 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
       );
       if (mounted) Navigator.of(context).pop(account);
     } catch (error) {
-      if (mounted) setState(() => _error = _registrationError(error));
+      if (mounted) setState(() => _error = friendlyAuthMessage(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -315,22 +309,9 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
     child: ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       children: [
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Pasajero')),
-            ButtonSegment(value: true, label: Text('Conductor')),
-          ],
-          selected: {_isDriver},
-          onSelectionChanged: (selection) => setState(() {
-            _isDriver = selection.first;
-            _error = null;
-          }),
-        ),
-        const SizedBox(height: 8),
         Text(
-          _isDriver
-              ? 'Si conduces, luego completaremos tu licencia y contacto de emergencia.'
-              : 'El registro de pasajeros se habilitará en el módulo correspondiente.',
+          'Tu cuenta empieza como pasajero. Si quieres conducir, actívalo luego '
+          'desde tu perfil con "Quiero ser conductor".',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 16),
@@ -708,11 +689,4 @@ class _RegistrationMessage extends StatelessWidget {
       style: const TextStyle(color: ShareWayColors.warning, fontSize: 12),
     ),
   );
-}
-
-String _registrationError(Object error) {
-  if (error is ShareWayApiException) {
-    return error.message;
-  }
-  return 'No se pudo conectar con ShareWay. Revisa la conexión e inténtalo otra vez.';
 }

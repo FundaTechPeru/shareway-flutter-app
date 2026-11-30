@@ -1,18 +1,14 @@
-import 'package:dio/dio.dart';
-import 'package:uuid/uuid.dart';
-
-import '../../core/auth/token_storage.dart';
-import '../../core/network/api_client.dart';
+import '../../shared/data/idempotency_key.dart';
+import '../../shared/data/shareway_api_client.dart';
 import '../models/booking_models.dart';
 
 class BookingRepository {
-  BookingRepository({ApiClient? apiClient, TokenStorage? tokenStorage})
-    : _apiClient = apiClient ?? ApiClient.instance,
-      _tokenStorage = tokenStorage ?? TokenStorage.instance;
+  BookingRepository({required this.client, required this.userId});
 
-  final ApiClient _apiClient;
-  final TokenStorage _tokenStorage;
-  static const _uuid = Uuid();
+  final ShareWayApiClient client;
+
+  /// Id of the signed-in passenger, sent as `X-User-Id`.
+  final String userId;
 
   /// Crea una nueva reserva (POST /bookings).
   /// Exige cabeceras `X-User-Id` e `Idempotency-Key`.
@@ -22,36 +18,33 @@ class BookingRepository {
     required String requestId,
     String? idempotencyKey,
   }) async {
-    final userId = await _tokenStorage.getUserId() ?? '';
-    final key = idempotencyKey ?? _uuid.v4();
-
-    final response = await _apiClient.post(
-      '/bookings',
-      data: {'groupId': groupId, 'requestId': requestId},
-      options: Options(headers: {'X-User-Id': userId, 'Idempotency-Key': key}),
+    final response = await client.postMap(
+      '/api/v1/bookings',
+      {'groupId': groupId, 'requestId': requestId},
+      headers: {
+        'X-User-Id': userId,
+        'Idempotency-Key': idempotencyKey ?? newIdempotencyKey(),
+      },
     );
-
-    return BookingResponse.fromJson(response as Map<String, dynamic>);
+    return BookingResponse.fromJson(response);
   }
 
   /// Obtiene el estado actual de una reserva (GET /bookings/{bookingId}).
   Future<BookingResponse> getBooking(String bookingId) async {
-    final response = await _apiClient.get('/bookings/$bookingId');
-    return BookingResponse.fromJson(response as Map<String, dynamic>);
+    final response = await client.getMap(
+      '/api/v1/bookings/${Uri.encodeComponent(bookingId)}',
+    );
+    return BookingResponse.fromJson(response);
   }
 
   /// Cancela una reserva existente (POST /bookings/{bookingId}/cancel).
   /// Retorna el estado CANCELLED y la penalidad aplicada (penaltyAmount).
   Future<BookingCancellationResponse> cancelBooking(String bookingId) async {
-    final userId = await _tokenStorage.getUserId() ?? '';
-
-    final response = await _apiClient.post(
-      '/bookings/$bookingId/cancel',
-      options: Options(headers: {'X-User-Id': userId}),
+    final response = await client.postMap(
+      '/api/v1/bookings/${Uri.encodeComponent(bookingId)}/cancel',
+      const {},
+      headers: {'X-User-Id': userId},
     );
-
-    return BookingCancellationResponse.fromJson(
-      response as Map<String, dynamic>,
-    );
+    return BookingCancellationResponse.fromJson(response);
   }
 }
