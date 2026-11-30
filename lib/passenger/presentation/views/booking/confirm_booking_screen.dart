@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../../auth/application/session_controller.dart';
+import '../../../../shared/data/api_format.dart';
 import '../../../../shared/data/idempotency_key.dart';
-import '../../../models/fare_models.dart';
-import '../../../repositories/booking_repository.dart';
-import '../../../repositories/fare_repository.dart';
 import '../../../../shared/data/shareway_api_client.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
@@ -13,91 +11,160 @@ import '../../../../shared/widgets/app_bottom_bar.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
 import '../../../../shared/widgets/section_header.dart';
-import '../../../data/bookings_data.dart';
+import '../../../models/fare_models.dart';
+import '../../../models/payment_models.dart';
+import '../../../models/trip_request_models.dart';
+import '../../../repositories/booking_repository.dart';
+import '../../../repositories/fare_repository.dart';
+import '../../../repositories/payment_method_repository.dart';
 import '../errors/seat_unavailable_dialog.dart';
 import 'booking_detail_screen.dart';
 import 'payment_methods_screen.dart';
 
+/// Arguments of [ConfirmBookingScreen]: the request and the chosen proposal.
+class ConfirmBookingArgs {
+  const ConfirmBookingArgs({required this.request, required this.proposal});
+
+  final TripRequest request;
+  final MatchProposal proposal;
+}
+
 /// PAS-05 · Confirmar reserva y pago
 class ConfirmBookingScreen extends StatefulWidget {
-  const ConfirmBookingScreen({super.key, this.seatUnavailable = false});
+  const ConfirmBookingScreen({super.key, this.args});
 
   static const String routeName = '/passenger/booking/confirm';
 
-  /// Activa el diálogo de error PAS-E3.
-  final bool seatUnavailable;
+  /// Overrides the route arguments (tests).
+  final ConfirmBookingArgs? args;
 
   @override
   State<ConfirmBookingScreen> createState() => _ConfirmBookingScreenState();
 }
 
 class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
-  late final FareRepository _fareRepository = FareRepository(
-    client: SessionScope.read(context).client,
-  );
-  late final BookingRepository _bookingRepository = BookingRepository(
-    client: SessionScope.read(context).client,
-    userId: SessionScope.read(context).userId,
+  late final _client = SessionScope.read(context).client;
+  late final _fareRepository = FareRepository(client: _client);
+  late final _bookingRepository = BookingRepository(client: _client);
+  late final _paymentMethodRepository = PaymentMethodRepository(
+    client: _client,
   );
 
-  String _groupId = 'grp_demo_123';
-  String _requestId = 'req_demo_123';
-  FareEstimate? _fareEstimate;
-  bool _isLoadingFare = false;
+  /// One key per reservation attempt: retrying reuses it, so the backend
+  /// never creates the same booking twice.
+  final String _idempotencyKey = newIdempotencyKey();
+
+  ConfirmBookingArgs? _args;
+  FareEstimate? _fare;
+  String? _fareError;
+  bool _loadingFare = true;
+  List<PaymentMethodItem> _cards = const [];
+  PaymentMethodItem? _card;
+  bool _loadingCards = true;
   bool _isReserving = false;
   String? _errorMessage;
-  String? _idempotencyKey;
-
-  @override
-  void initState() {
-    super.initState();
-    _idempotencyKey = newIdempotencyKey();
-    if (widget.seatUnavailable) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) showSeatUnavailableDialog(context);
-      });
-    }
-  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is Map<String, dynamic>) {
-      if (args['groupId'] != null) _groupId = args['groupId'].toString();
-      if (args['requestId'] != null) _requestId = args['requestId'].toString();
-      if (_fareEstimate == null && !_isLoadingFare) {
-        _fetchFareEstimate();
-      }
+    if (_args != null) return;
+    _args =
+        widget.args ??
+        (ModalRoute.of(context)?.settings.arguments as ConfirmBookingArgs?);
+    if (_args != null) {
+      _loadFare();
+      _loadCards();
     }
   }
 
-  Future<void> _fetchFareEstimate() async {
+  Future<void> _loadFare() async {
     setState(() {
-      _isLoadingFare = true;
-      _errorMessage = null;
+      _loadingFare = true;
+      _fareError = null;
     });
-
     try {
-      final fare = await _fareRepository.getFareEstimate(_groupId);
-      if (mounted) {
-        setState(() {
-          _fareEstimate = fare;
-          _isLoadingFare = false;
-        });
-      }
+      final fare = await _fareRepository.getFareEstimate(
+        _args!.proposal.groupId,
+      );
+      if (mounted) setState(() => _fare = fare);
     } catch (e) {
       if (mounted) {
-        setState(() {
-          // Si no hay estimador remoto, fallback a tarifa predeterminada
-          _fareEstimate = const FareEstimate(amount: 7.50, currency: 'S/');
-          _isLoadingFare = false;
-        });
+        setState(
+          () => _fareError = e is ShareWayApiException
+              ? e.message
+              : 'No se pudo calcular la tarifa.',
+        );
       }
+    } finally {
+      if (mounted) setState(() => _loadingFare = false);
     }
   }
 
+  Future<void> _loadCards() async {
+    setState(() => _loadingCards = true);
+    try {
+      final cards = await _paymentMethodRepository.getPaymentMethods();
+      if (!mounted) return;
+      setState(() {
+        _cards = cards;
+        _card =
+            cards.where((c) => c.id == _card?.id).firstOrNull ??
+            cards.firstOrNull;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _cards = const []);
+    } finally {
+      if (mounted) setState(() => _loadingCards = false);
+    }
+  }
+
+  Future<void> _manageCards() async {
+    await Navigator.of(context).pushNamed(PaymentMethodsScreen.routeName);
+    if (mounted) _loadCards();
+  }
+
+  Future<void> _chooseCard() async {
+    final card = await showModalBottomSheet<PaymentMethodItem>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final card in _cards)
+              ListTile(
+                leading: const Icon(Icons.credit_card),
+                title: Text(card.displayTitle),
+                subtitle: card.displayExpiry.isEmpty
+                    ? null
+                    : Text(card.displayExpiry),
+                trailing: card.id == _card?.id
+                    ? const Icon(Icons.check, color: AppColors.primary)
+                    : null,
+                onTap: () => Navigator.of(context).pop(card),
+              ),
+            ListTile(
+              leading: const Icon(Icons.add),
+              title: const Text('Administrar tarjetas'),
+              onTap: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (card == null) {
+      await _manageCards();
+    } else {
+      setState(() => _card = card);
+    }
+  }
+
+  bool get _canConfirm =>
+      !_isReserving && _fare != null && _card != null && _args != null;
+
   Future<void> _confirmBooking() async {
+    final args = _args!;
     setState(() {
       _isReserving = true;
       _errorMessage = null;
@@ -105,45 +172,48 @@ class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
 
     try {
       final booking = await _bookingRepository.createBooking(
-        groupId: _groupId,
-        requestId: _requestId,
+        requestId: args.request.id,
+        groupId: args.proposal.groupId,
         idempotencyKey: _idempotencyKey,
+        paymentMethodId: _card?.id,
       );
 
       if (!mounted) return;
       Navigator.of(context).pushReplacementNamed(
         BookingDetailScreen.routeName,
-        arguments: {
-          'bookingId': booking.bookingId,
-          'status': booking.rawStatus,
-        },
+        arguments: BookingDetailArgs(
+          bookingId: booking.bookingId,
+          booking: booking,
+          request: args.request,
+        ),
       );
     } on ShareWayApiException catch (e) {
       if (!mounted) return;
       if (e.statusCode == 409) {
         showSeatUnavailableDialog(context);
       } else {
-        setState(() {
-          _errorMessage = e.message;
-        });
+        setState(() => _errorMessage = e.message);
       }
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _errorMessage = 'No se pudo completar la reserva. Reintente.';
-      });
+      setState(
+        () => _errorMessage = 'No se pudo completar la reserva. Reintenta.',
+      );
     } finally {
-      if (mounted) {
-        setState(() => _isReserving = false);
-      }
+      if (mounted) setState(() => _isReserving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final fareText = _fareEstimate != null
-        ? _fareEstimate!.formattedPrice
-        : BookingsData.confirmPrice.total;
+    final args = _args;
+    if (args == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Confirmar reserva')),
+        body: const Center(child: Text('Elige primero un viaje.')),
+      );
+    }
+    final fareText = _fare?.formattedPrice;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -162,41 +232,40 @@ class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const _CountdownAlert(),
-                    const SizedBox(height: AppSpacing.md),
-                    const _TripSummary(),
+                    _TripSummary(
+                      request: args.request,
+                      proposal: args.proposal,
+                    ),
                     const SizedBox(height: AppSpacing.xl),
                     const SectionHeader(title: 'Precio estimado'),
-                    if (_isLoadingFare)
+                    if (_loadingFare)
                       const AppCard(
                         child: Center(child: CircularProgressIndicator()),
                       )
+                    else if (_fare != null)
+                      _PriceCard(
+                        fare: _fare!,
+                        seats: args.request.seatsRequested,
+                      )
                     else
-                      const _PriceCard(),
-                    if (_errorMessage != null) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.errorSoft,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          _errorMessage!,
-                          style: AppTypography.support.copyWith(
-                            color: AppColors.error,
-                          ),
-                        ),
+                      _InlineError(
+                        message: _fareError ?? 'No se pudo calcular la tarifa.',
+                        onRetry: _loadFare,
                       ),
-                    ],
                     const SizedBox(height: AppSpacing.xl),
                     const SectionHeader(title: 'Pago'),
-                    _PaymentRow(
-                      onChange: () =>
-                          Navigator.of(context)
-                              .pushNamed(PaymentMethodsScreen.routeName),
-                    ),
+                    if (_loadingCards)
+                      const AppCard(
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (_card == null)
+                      _NoCardRow(onAdd: _manageCards)
+                    else
+                      _PaymentRow(card: _card!, onChange: _chooseCard),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 16),
+                      _InlineError(message: _errorMessage!),
+                    ],
                     const SizedBox(height: AppSpacing.md),
                     const Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,8 +281,8 @@ class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
                         SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Text(
-                            'Si el precio cambia por un cambio de ruta, te '
-                            'avisaremos antes de continuar.',
+                            'Autorizamos el monto en tu tarjeta al reservar y '
+                            'lo cobramos al terminar el viaje.',
                             style: TextStyle(
                               fontFamily: AppTypography.fontFamily,
                               fontSize: 13,
@@ -230,10 +299,12 @@ class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
             ),
             AppBottomBar(
               child: AppButton(
-                label: 'Confirmar y pagar $fareText',
+                label: fareText == null
+                    ? 'Confirmar reserva'
+                    : 'Confirmar y pagar $fareText',
                 icon: Icons.lock_outline,
                 isLoading: _isReserving,
-                onPressed: _isReserving ? null : _confirmBooking,
+                onPressed: _canConfirm ? _confirmBooking : null,
               ),
             ),
           ],
@@ -243,88 +314,46 @@ class _ConfirmBookingScreenState extends State<ConfirmBookingScreen> {
   }
 }
 
-class _CountdownAlert extends StatelessWidget {
-  const _CountdownAlert();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.accentSoft,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-      ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.schedule, size: 20, color: AppColors.warning),
-          SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text.rich(
-                  TextSpan(
-                    style: AppTypography.support,
-                    children: [
-                      TextSpan(text: 'Tu asiento está apartado por '),
-                      TextSpan(
-                        text: '04:58',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 3),
-                Text(
-                  'Confirma el pago antes de que se libre.',
-                  style: AppTypography.support,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TripSummary extends StatelessWidget {
-  const _TripSummary();
+  const _TripSummary({required this.request, required this.proposal});
+
+  final TripRequest request;
+  final MatchProposal proposal;
 
   @override
   Widget build(BuildContext context) {
-    final TripSummary trip = BookingsData.confirmTrip;
+    final date = parseApiDate(proposal.availableDate);
+    final seats = request.seatsRequested;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            trip.schedule,
+            [
+              if (date != null) relativeDayLabel(date),
+              proposal.window,
+              seats == 1 ? '1 asiento' : '$seats asientos',
+            ].join(' · '),
             style: AppTypography.support.copyWith(color: AppColors.ink3),
           ),
-          SizedBox(height: 5),
+          const SizedBox(height: 5),
           Text(
-            trip.route,
-            style: AppTypography.highlightedData.copyWith(fontSize: 21),
+            request.route,
+            style: AppTypography.highlightedData.copyWith(fontSize: 19),
           ),
-          SizedBox(height: AppSpacing.sm),
-          Row(
-            children: [
-              Icon(Icons.location_on, size: 17, color: AppColors.warning),
-              SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Recojo: ${trip.pickup}',
+          if (proposal.estimatedDurationMinutes != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                const Icon(Icons.schedule, size: 17, color: AppColors.ink2),
+                const SizedBox(width: 6),
+                Text(
+                  'Duración estimada: ~${proposal.estimatedDurationMinutes} min',
                   style: AppTypography.support,
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -332,75 +361,28 @@ class _TripSummary extends StatelessWidget {
 }
 
 class _PriceCard extends StatelessWidget {
-  const _PriceCard();
+  const _PriceCard({required this.fare, required this.seats});
+
+  final FareEstimate fare;
+  final int seats;
 
   @override
   Widget build(BuildContext context) {
-    final PriceBreakdown price = BookingsData.confirmPrice;
     return AppCard(
-      child: Column(
-        children: [
-          for (final PriceLine line in price.lines)
-            _PriceRow(
-              label: line.label,
-              value: line.value,
-              valueColor: line.discount ? AppColors.success : AppColors.ink,
-            ),
-          SizedBox(height: AppSpacing.md),
-          Divider(),
-          SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  price.totalLabel,
-                  style: AppTypography.body.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ),
-              Text(
-                price.total,
-                style: AppTypography.highlightedData.copyWith(fontSize: 21),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PriceRow extends StatelessWidget {
-  const _PriceRow({
-    required this.label,
-    required this.value,
-    this.valueColor = AppColors.ink,
-  });
-
-  final String label;
-  final String value;
-  final Color valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Row(
         children: [
           Expanded(
             child: Text(
-              label,
-              style: AppTypography.body.copyWith(color: AppColors.ink2),
+              seats == 1 ? 'Tarifa estimada' : 'Tarifa estimada por asiento',
+              style: AppTypography.body.copyWith(
+                fontWeight: FontWeight.w500,
+                color: AppColors.ink,
+              ),
             ),
           ),
           Text(
-            value,
-            style: AppTypography.body.copyWith(
-              fontWeight: FontWeight.w600,
-              color: valueColor,
-            ),
+            fare.formattedPrice,
+            style: AppTypography.highlightedData.copyWith(fontSize: 21),
           ),
         ],
       ),
@@ -409,13 +391,13 @@ class _PriceRow extends StatelessWidget {
 }
 
 class _PaymentRow extends StatelessWidget {
-  const _PaymentRow({required this.onChange});
+  const _PaymentRow({required this.card, required this.onChange});
 
+  final PaymentMethodItem card;
   final VoidCallback onChange;
 
   @override
   Widget build(BuildContext context) {
-    final PaymentMethod payment = BookingsData.paymentMethod;
     return AppCard(
       padding: const EdgeInsets.all(14),
       child: Row(
@@ -440,29 +422,77 @@ class _PaymentRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  payment.brand,
+                  card.displayTitle,
                   style: AppTypography.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
-                SizedBox(height: 2),
-                Text(payment.note, style: AppTypography.support),
+                if (card.displayExpiry.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(card.displayExpiry, style: AppTypography.support),
+                ],
               ],
             ),
           ),
-          TextButton(
-            onPressed: onChange,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              minimumSize: const Size(0, 40),
-              textStyle: AppTypography.body.copyWith(
-                fontWeight: FontWeight.w500,
-              ),
+          TextButton(onPressed: onChange, child: const Text('Cambiar')),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoCardRow extends StatelessWidget {
+  const _NoCardRow({required this.onAdd});
+
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          const Icon(Icons.credit_card_off_outlined, color: AppColors.ink2),
+          const SizedBox(width: AppSpacing.md),
+          const Expanded(
+            child: Text(
+              'Agrega una tarjeta para poder reservar.',
+              style: AppTypography.body,
             ),
-            child: const Text('Cambiar'),
           ),
+          TextButton(onPressed: onAdd, child: const Text('Agregar')),
+        ],
+      ),
+    );
+  }
+}
+
+class _InlineError extends StatelessWidget {
+  const _InlineError({required this.message, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.errorSoft,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              message,
+              style: AppTypography.support.copyWith(color: AppColors.error),
+            ),
+          ),
+          if (onRetry != null)
+            TextButton(onPressed: onRetry, child: const Text('Reintentar')),
         ],
       ),
     );

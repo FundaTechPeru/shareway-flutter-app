@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/data/api_format.dart';
+import '../../shared/data/places.dart';
 import '../data/driver_api_repository.dart';
 
 class ConnectedDriverProposalsScreen extends StatefulWidget {
@@ -139,11 +141,11 @@ class _ConnectedDriverProposalsScreenState
                 children: [
                   Text(
                     '${group['availableDate'] ?? ''} · '
-                    '${group['startTime'] ?? ''}–${group['endTime'] ?? ''}',
+                    '${hhmm(group['startTime'])}–${hhmm(group['endTime'])}',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   Text(
-                    '${group['operationZone'] ?? ''} · '
+                    '${zoneLabel('${group['operationZone'] ?? ''}')} · '
                     '${group['availableSeats'] ?? 0} asientos · '
                     '${group['status'] ?? ''}',
                   ),
@@ -267,6 +269,7 @@ class _CreateGroupSheet extends StatefulWidget {
 }
 
 class _CreateGroupSheetState extends State<_CreateGroupSheet> {
+  String? _zone;
   DateTime? _date;
   TimeOfDay? _start;
   TimeOfDay? _end;
@@ -276,9 +279,13 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
 
   String _apiTime(TimeOfDay time) =>
       '${time.hour.toString().padLeft(2, '0')}:'
-      '${time.minute.toString().padLeft(2, '0')}:00';
+      '${time.minute.toString().padLeft(2, '0')}';
 
   Future<void> _save() async {
+    if (_zone == null) {
+      setState(() => _error = 'Elige la zona donde recoges pasajeros.');
+      return;
+    }
     if (_date == null || _start == null || _end == null) {
       setState(() => _error = 'Selecciona fecha y ambas horas.');
       return;
@@ -293,7 +300,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
     });
     try {
       await widget.repository.createTripGroup(
-        operationZone: 'LIMA_METROPOLITANA',
+        operationZone: _zone!,
         date: _date!,
         startTime: _apiTime(_start!),
         endTime: _apiTime(_end!),
@@ -320,9 +327,25 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text('Nueva salida', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 4),
           Text(
-            'Nuevo grupo en Lima Metropolitana',
-            style: Theme.of(context).textTheme.titleLarge,
+            'Solo te emparejamos con pasajeros que salen de la misma zona.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: const ValueKey('driver-zone'),
+            initialValue: _zone,
+            decoration: const InputDecoration(labelText: 'Zona de recojo'),
+            items: [
+              for (final zone in operationZones)
+                DropdownMenuItem(value: zone.code, child: Text(zone.label)),
+            ],
+            onChanged: (zone) => setState(() {
+              _zone = zone;
+              _error = null;
+            }),
           ),
           TextButton(
             onPressed: () async {

@@ -1,35 +1,44 @@
-import '../../shared/data/idempotency_key.dart';
 import '../../shared/data/shareway_api_client.dart';
 import '../models/booking_models.dart';
 
+/// Booking & Pricing `/bookings` (PASSENGER). The passenger is taken from
+/// the token by the gateway.
 class BookingRepository {
-  BookingRepository({required this.client, required this.userId});
+  BookingRepository({required this.client});
 
   final ShareWayApiClient client;
 
-  /// Id of the signed-in passenger, sent as `X-User-Id`.
-  final String userId;
-
-  /// Crea una nueva reserva (POST /bookings).
-  /// Exige cabeceras `X-User-Id` e `Idempotency-Key`.
-  /// Si se reintenta por error de red, pasar el mismo [idempotencyKey].
+  /// `POST /bookings` (202). Reuse the same [idempotencyKey] when the user
+  /// retries the same reservation so the backend does not create it twice.
+  /// Without [paymentMethodId], Payments uses the latest active card.
   Future<BookingResponse> createBooking({
-    required String groupId,
     required String requestId,
-    String? idempotencyKey,
+    required String groupId,
+    required String idempotencyKey,
+    String? paymentMethodId,
   }) async {
     final response = await client.postMap(
       '/api/v1/bookings',
-      {'groupId': groupId, 'requestId': requestId},
-      headers: {
-        'X-User-Id': userId,
-        'Idempotency-Key': idempotencyKey ?? newIdempotencyKey(),
+      {
+        'requestId': requestId,
+        'groupId': groupId,
+        'paymentMethodId': ?paymentMethodId,
       },
+      headers: {'Idempotency-Key': idempotencyKey},
     );
     return BookingResponse.fromJson(response);
   }
 
-  /// Obtiene el estado actual de una reserva (GET /bookings/{bookingId}).
+  /// `GET /bookings`: the signed-in passenger's bookings, newest first.
+  Future<List<BookingResponse>> getMyBookings() async {
+    final response = await client.getList('/api/v1/bookings');
+    return response
+        .whereType<Map<String, dynamic>>()
+        .map(BookingResponse.fromJson)
+        .toList();
+  }
+
+  /// `GET /bookings/{bookingId}`.
   Future<BookingResponse> getBooking(String bookingId) async {
     final response = await client.getMap(
       '/api/v1/bookings/${Uri.encodeComponent(bookingId)}',
@@ -37,13 +46,11 @@ class BookingRepository {
     return BookingResponse.fromJson(response);
   }
 
-  /// Cancela una reserva existente (POST /bookings/{bookingId}/cancel).
-  /// Retorna el estado CANCELLED y la penalidad aplicada (penaltyAmount).
+  /// `POST /bookings/{bookingId}/cancel`: status and applied penalty.
   Future<BookingCancellationResponse> cancelBooking(String bookingId) async {
     final response = await client.postMap(
       '/api/v1/bookings/${Uri.encodeComponent(bookingId)}/cancel',
       const {},
-      headers: {'X-User-Id': userId},
     );
     return BookingCancellationResponse.fromJson(response);
   }

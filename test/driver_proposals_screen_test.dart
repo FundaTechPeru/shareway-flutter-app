@@ -18,7 +18,7 @@ void main() {
         return http.Response(
           '[{"id":"group-1","availableDate":"2026-11-30",'
           '"startTime":"07:00:00","endTime":"09:00:00",'
-          '"operationZone":"LIMA_METROPOLITANA",'
+          '"operationZone":"SAN_ISIDRO",'
           '"availableSeats":4,"status":"OPEN"}]',
           200,
         );

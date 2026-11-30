@@ -1,110 +1,156 @@
 import 'package:flutter/material.dart';
 
 import '../../../../auth/application/session_controller.dart';
-import '../../../models/trip_request_models.dart';
-import '../../../repositories/trip_request_repository.dart';
+import '../../../../shared/data/api_format.dart';
+import '../../../../shared/data/places.dart';
+import '../../../../shared/data/shareway_api_client.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
 import '../../../../shared/widgets/app_badge.dart';
 import '../../../../shared/widgets/app_card.dart';
-import '../../../../shared/widgets/app_progress_bar.dart';
-import '../../../data/passenger_data.dart';
+import '../../../models/trip_request_models.dart';
+import '../../../repositories/trip_request_repository.dart';
 import '../booking/confirm_booking_screen.dart';
 
-/// PAS-03 · Resultados de búsqueda
+/// Arguments of [SearchResultsScreen]. Without [proposals] the screen loads
+/// the ones already generated for [request].
+class SearchResultsArgs {
+  const SearchResultsArgs({required this.request, this.proposals});
+
+  final TripRequest request;
+  final List<MatchProposal>? proposals;
+}
+
+/// PAS-03 · Resultados de búsqueda: the match proposals of a trip request.
 class SearchResultsScreen extends StatefulWidget {
-  const SearchResultsScreen({super.key, this.empty = false});
+  const SearchResultsScreen({super.key, this.args});
 
   static const String routeName = '/passenger/search/results';
 
-  /// Activa el estado vacío PAS-E2.
-  final bool empty;
+  /// Overrides the route arguments (tests).
+  final SearchResultsArgs? args;
 
   @override
   State<SearchResultsScreen> createState() => _SearchResultsScreenState();
 }
 
+enum _Sort { earliest, cheapest }
+
 class _SearchResultsScreenState extends State<SearchResultsScreen> {
   late final TripRequestRepository _repository = TripRequestRepository(
     client: SessionScope.read(context).client,
-    userId: SessionScope.read(context).userId,
   );
-  List<MatchProposal> _proposals = [];
-  String? _requestId;
+  TripRequest? _request;
+  List<MatchProposal> _proposals = const [];
   bool _isLoading = false;
-  int _sort = 0;
-
-  static const List<String> _sorts = [
-    'Más temprano',
-    'Menor precio',
-    'Más asientos',
-  ];
+  String? _error;
+  _Sort _sort = _Sort.earliest;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is Map<String, dynamic>) {
-      _requestId = args['requestId']?.toString();
-      if (args['proposals'] is List<MatchProposal>) {
-        _proposals = args['proposals'] as List<MatchProposal>;
-      } else if (_requestId != null && _proposals.isEmpty && !_isLoading) {
-        _fetchProposals(_requestId!);
-      }
+    if (_request != null) return;
+    final args =
+        widget.args ??
+        (ModalRoute.of(context)?.settings.arguments as SearchResultsArgs?);
+    if (args == null) return;
+    _request = args.request;
+    final proposals = args.proposals;
+    if (proposals != null) {
+      _proposals = proposals;
+    } else {
+      _load(() => _repository.getMatchProposals(args.request.id));
     }
   }
 
-  Future<void> _fetchProposals(String reqId) async {
+  Future<void> _load(Future<List<MatchProposal>> Function() fetch) async {
     setState(() {
       _isLoading = true;
+      _error = null;
     });
     try {
-      final list = await _repository.getMatchProposals(reqId);
-      if (mounted) {
-        setState(() {
-          _proposals = list;
-          _isLoading = false;
-        });
-      }
+      final list = await fetch();
+      if (mounted) setState(() => _proposals = list);
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(
+          () => _error = e is ShareWayApiException
+              ? e.message
+              : 'No se pudieron cargar las propuestas.',
+        );
       }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  /// Asks the matching engine again (new departures may have been published).
+  void _searchAgain() =>
+      _load(() => _repository.generateMatchProposals(_request!.id));
+
+  List<MatchProposal> get _sorted {
+    final list = [..._proposals];
+    switch (_sort) {
+      case _Sort.earliest:
+        list.sort(
+          (a, b) => '${a.availableDate} ${a.startTime}'.compareTo(
+            '${b.availableDate} ${b.startTime}',
+          ),
+        );
+      case _Sort.cheapest:
+        list.sort(
+          (a, b) => (a.estimatedFare ?? double.infinity).compareTo(
+            b.estimatedFare ?? double.infinity,
+          ),
+        );
+    }
+    return list;
   }
 
   @override
   Widget build(BuildContext context) {
+    final request = _request;
+    if (request == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Resultados')),
+        body: const Center(child: Text('No hay una búsqueda seleccionada.')),
+      );
+    }
+    final date = parseApiDate(request.travelDate);
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(PassengerData.lastQuery.route),
+            Text(request.route, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
-            Text(PassengerData.lastQuery.window, style: AppTypography.support),
+            Text(
+              '${date == null ? request.travelDate : relativeDayLabel(date)}'
+              ' · ${request.window}',
+              style: AppTypography.support,
+            ),
           ],
         ),
         actions: [
           IconButton(
-            onPressed: () {},
-            icon: const Icon(Icons.tune),
-            tooltip: 'Filtrar',
+            onPressed: _isLoading ? null : _searchAgain,
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Buscar de nuevo',
           ),
-          const SizedBox(width: AppSpacing.sm),
         ],
       ),
       body: SafeArea(
-        child:
-            widget.empty ||
-                (!_isLoading && _proposals.isEmpty && _requestId != null)
-            ? const _EmptyResults()
-            : _isLoading
+        child: _isLoading
             ? const Center(child: CircularProgressIndicator())
+            : _error != null
+            ? _ErrorState(message: _error!, onRetry: _searchAgain)
+            : _proposals.isEmpty
+            ? _EmptyResults(
+                zone: zoneLabel(request.operationZone),
+                onSearchAgain: _searchAgain,
+              )
             : ListView(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.screenMargin,
@@ -113,26 +159,28 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                   AppSpacing.xl,
                 ),
                 children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (int i = 0; i < _sorts.length; i++) ...[
-                          if (i > 0) const SizedBox(width: AppSpacing.sm),
-                          _SortChip(
-                            label: _sorts[i],
-                            selected: _sort == i,
-                            onTap: () => setState(() => _sort = i),
-                          ),
-                        ],
-                      ],
-                    ),
+                  Row(
+                    children: [
+                      _SortChip(
+                        label: 'Más temprano',
+                        selected: _sort == _Sort.earliest,
+                        onTap: () => setState(() => _sort = _Sort.earliest),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      _SortChip(
+                        label: 'Menor precio',
+                        selected: _sort == _Sort.cheapest,
+                        onTap: () => setState(() => _sort = _Sort.cheapest),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   Row(
                     children: [
                       Text(
-                        '${_proposals.isEmpty ? 3 : _proposals.length} viajes disponibles',
+                        _proposals.length == 1
+                            ? '1 viaje disponible'
+                            : '${_proposals.length} viajes disponibles',
                         style: AppTypography.body.copyWith(
                           fontWeight: FontWeight.w600,
                           color: AppColors.ink,
@@ -148,38 +196,22 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  if (_proposals.isNotEmpty)
-                    for (final MatchProposal proposal in _proposals) ...[
-                      _ProposalResultCard(
-                        proposal: proposal,
-                        onTap: () => Navigator.of(context).pushNamed(
-                          ConfirmBookingScreen.routeName,
-                          arguments: {
-                            'groupId': proposal.groupId,
-                            'requestId': proposal.requestId.isNotEmpty
-                                ? proposal.requestId
-                                : _requestId,
-                            'proposal': proposal,
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                    ]
-                  else
-                    for (final TripOption trip
-                        in PassengerData.searchResults) ...[
-                      _TripResultCard(
-                        trip: trip,
-                        onTap: () => Navigator.of(context).pushNamed(
-                          ConfirmBookingScreen.routeName,
-                          arguments: {
-                            'groupId': 'grp_demo_123',
-                            'requestId': _requestId ?? 'req_demo_123',
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                    ],
+                  for (final proposal in _sorted) ...[
+                    _ProposalResultCard(
+                      request: request,
+                      proposal: proposal,
+                      onTap: proposal.canBeBooked
+                          ? () => Navigator.of(context).pushNamed(
+                              ConfirmBookingScreen.routeName,
+                              arguments: ConfirmBookingArgs(
+                                request: request,
+                                proposal: proposal,
+                              ),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
                   const SizedBox(height: AppSpacing.xs),
                   const Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -195,7 +227,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                       SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          'El precio puede variar si cambia la ruta.',
+                          'El precio final se confirma al reservar.',
                           style: TextStyle(
                             fontFamily: AppTypography.fontFamily,
                             fontSize: 13,
@@ -215,7 +247,10 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
 
 /// PAS-E2 · Estado vacío: sin viajes disponibles.
 class _EmptyResults extends StatelessWidget {
-  const _EmptyResults();
+  const _EmptyResults({required this.zone, required this.onSearchAgain});
+
+  final String zone;
+  final VoidCallback onSearchAgain;
 
   @override
   Widget build(BuildContext context) {
@@ -253,8 +288,9 @@ class _EmptyResults extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          'Intenta con otro horario o programa un viaje recurrente. '
-          'Te avisaremos cuando haya un viaje en esta ruta.',
+          'Todavía ningún conductor publicó una salida en $zone para esa '
+          'fecha y horario. Intenta con otro horario o vuelve a buscar más '
+          'tarde: tu solicitud queda guardada en "Mis viajes".',
           textAlign: TextAlign.center,
           style: AppTypography.support.copyWith(height: 1.5),
         ),
@@ -281,19 +317,42 @@ class _EmptyResults extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         TextButton.icon(
-          onPressed: () =>
-              Navigator.of(context).pushNamed('/passenger/recurring/new'),
+          onPressed: onSearchAgain,
           style: TextButton.styleFrom(
             foregroundColor: AppColors.primary,
             minimumSize: const Size.fromHeight(44),
             textStyle: AppTypography.body.copyWith(fontWeight: FontWeight.w500),
           ),
-          icon: const Icon(Icons.repeat, size: 18),
-          label: const Text('Programar viaje recurrente'),
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Buscar de nuevo'),
         ),
       ],
     );
   }
+}
+
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, size: 44, color: AppColors.error),
+          const SizedBox(height: AppSpacing.md),
+          Text(message, textAlign: TextAlign.center, style: AppTypography.body),
+          const SizedBox(height: AppSpacing.md),
+          TextButton(onPressed: onRetry, child: const Text('Reintentar')),
+        ],
+      ),
+    ),
+  );
 }
 
 class _SortChip extends StatelessWidget {
@@ -334,226 +393,105 @@ class _SortChip extends StatelessWidget {
 }
 
 class _ProposalResultCard extends StatelessWidget {
-  const _ProposalResultCard({required this.proposal, required this.onTap});
+  const _ProposalResultCard({
+    required this.request,
+    required this.proposal,
+    required this.onTap,
+  });
 
+  final TripRequest request;
   final MatchProposal proposal;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final int seatsFree = proposal.seatsAvailable;
-    final String seatsLabel =
-        '$seatsFree ${seatsFree == 1 ? "asiento libre" : "asientos libres"}';
-    final AppBadgeTone seatsTone = seatsFree <= 1
-        ? AppBadgeTone.warning
-        : AppBadgeTone.success;
-
-    final String driverInitials = proposal.driverName.isNotEmpty
-        ? proposal.driverName
-              .split(' ')
-              .map((e) => e.isNotEmpty ? e[0] : '')
-              .take(2)
-              .join()
-              .toUpperCase()
-        : 'CH';
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  proposal.departureTime,
-                  style: AppTypography.highlightedData.copyWith(fontSize: 20),
-                ),
-              ),
-              AppBadge(label: seatsLabel, tone: seatsTone, dense: true),
-              const SizedBox(width: AppSpacing.md),
-              Text(
-                'S/ ${proposal.estimatedFare.toStringAsFixed(2)}',
-                style: AppTypography.highlightedData.copyWith(
-                  fontSize: 20,
-                  color: AppColors.primary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _RoutePoint(
-            icon: const Icon(
-              Icons.radio_button_unchecked,
-              size: 19,
-              color: AppColors.primary,
-            ),
-            text: proposal.originLabel ?? 'Origen',
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _RoutePoint(
-            icon: const Icon(
-              Icons.location_on,
-              size: 19,
-              color: AppColors.warning,
-            ),
-            text: proposal.destinationLabel ?? 'Destino',
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              _Avatar(initials: driverInitials),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  proposal.driverName,
-                  style: AppTypography.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+    final fare = proposal.estimatedFare;
+    final date = parseApiDate(proposal.availableDate);
+    final duration = proposal.estimatedDurationMinutes;
+    return Opacity(
+      opacity: onTap == null ? 0.55 : 1,
+      child: AppCard(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    proposal.window,
+                    style: AppTypography.highlightedData.copyWith(fontSize: 21),
                   ),
                 ),
-              ),
-              const Icon(Icons.star, size: 16, color: AppColors.accent),
-              const SizedBox(width: 4),
-              Text(
-                proposal.driverRating.toStringAsFixed(1),
-                style: AppTypography.support.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              const Icon(
-                Icons.verified_outlined,
-                size: 17,
-                color: AppColors.success,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TripResultCard extends StatelessWidget {
-  const _TripResultCard({required this.trip, required this.onTap});
-
-  final TripOption trip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final seatsLabel =
-        '${trip.seatsFree} '
-        '${trip.seatsFree == 1 ? "asiento libre" : "asientos libres"}';
-    final seatsTone = trip.seatsFree <= 1
-        ? AppBadgeTone.warning
-        : AppBadgeTone.success;
-    final progressColor = trip.seatsFree <= 1
-        ? AppColors.warning
-        : AppColors.primary;
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  trip.time,
-                  style: AppTypography.highlightedData.copyWith(fontSize: 20),
-                ),
-              ),
-              AppBadge(label: seatsLabel, tone: seatsTone, dense: true),
-              const SizedBox(width: AppSpacing.md),
-              Text(
-                trip.price,
-                style: AppTypography.highlightedData.copyWith(
-                  fontSize: 20,
-                  color: AppColors.primary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _RoutePoint(
-            icon: const Icon(
-              Icons.radio_button_unchecked,
-              size: 19,
-              color: AppColors.primary,
-            ),
-            text: trip.origin,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          _RoutePoint(
-            icon: const Icon(
-              Icons.location_on,
-              size: 19,
-              color: AppColors.warning,
-            ),
-            text: trip.destination,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            trip.passengers,
-            style: AppTypography.support.copyWith(color: AppColors.ink2),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          AppProgressBar(value: trip.progress, color: progressColor),
-          const SizedBox(height: AppSpacing.lg),
-          const Divider(),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              _Avatar(initials: trip.driverInitials),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  trip.driverName,
-                  style: AppTypography.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ),
-              if (trip.newDriver)
-                const AppBadge(label: 'Conductor nuevo', dense: true)
-              else ...[
-                const Icon(Icons.star, size: 16, color: AppColors.accent),
-                const SizedBox(width: 4),
                 Text(
-                  trip.driverRating!,
-                  style: AppTypography.support.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                  fare == null ? '—' : formatMoney(fare, 'PEN'),
+                  style: AppTypography.highlightedData.copyWith(
+                    fontSize: 19,
+                    color: AppColors.primary,
                   ),
                 ),
               ],
-              const SizedBox(width: AppSpacing.md),
-              const Icon(
-                Icons.verified_outlined,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              [
+                if (date != null) relativeDayLabel(date),
+                if (duration != null) '~$duration min',
+              ].join(' · '),
+              style: AppTypography.support,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _RoutePoint(
+              icon: const Icon(
+                Icons.radio_button_unchecked,
+                size: 16,
+                color: AppColors.primary,
+              ),
+              text: request.originLabel,
+            ),
+            const SizedBox(height: 6),
+            _RoutePoint(
+              icon: const Icon(
+                Icons.location_on,
                 size: 17,
-                color: AppColors.success,
+                color: AppColors.warning,
               ),
-              const SizedBox(width: 4),
-              Text(
-                'Verificado',
-                style: AppTypography.support.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.success,
+              text: request.destinationLabel,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              children: [
+                AppBadge(
+                  label: _statusLabel(proposal.status),
+                  tone: proposal.canBeBooked
+                      ? AppBadgeTone.primary
+                      : AppBadgeTone.neutral,
+                  dense: true,
                 ),
-              ),
-            ],
-          ),
-        ],
+                const Spacer(),
+                if (onTap != null)
+                  Text(
+                    'Reservar',
+                    style: AppTypography.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  static String _statusLabel(String status) => switch (status) {
+    'PROPOSED' => 'Propuesta',
+    'ACCEPTED' => 'Aceptada por el conductor',
+    'EXPIRED' => 'Vencida',
+    'REJECTED' => 'Rechazada',
+    _ => status,
+  };
 }
 
 class _RoutePoint extends StatelessWidget {
@@ -575,33 +513,6 @@ class _RoutePoint extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.initials});
-
-  final String initials;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: AppColors.primarySoft,
-        shape: BoxShape.circle,
-      ),
-      child: Text(
-        initials,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: AppColors.primaryDark,
-        ),
-      ),
     );
   }
 }

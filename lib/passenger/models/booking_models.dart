@@ -1,89 +1,86 @@
-/// Estados conocidos de la reserva (BookingStatus).
+import '../../shared/data/api_format.dart';
+
+/// BookingStatus of Booking & Pricing.
 enum BookingStatus {
-  requested,
-  confirmed,
-  cancelled,
-  boarded,
-  completed,
-  rejected,
-  unknown;
+  requested('REQUESTED', 'Solicitada'),
+  grouped('GROUPED', 'Agrupada'),
+  confirmed('CONFIRMED', 'Confirmada'),
+  boarded('BOARDED', 'A bordo'),
+  inProgress('IN_PROGRESS', 'En curso'),
+  completed('COMPLETED', 'Completada'),
+  cancelled('CANCELLED', 'Cancelada'),
+  unknown('', 'Desconocido');
 
-  static BookingStatus fromString(String? value) {
-    if (value == null) return BookingStatus.unknown;
-    switch (value.toUpperCase()) {
-      case 'REQUESTED':
-        return BookingStatus.requested;
-      case 'CONFIRMED':
-        return BookingStatus.confirmed;
-      case 'CANCELLED':
-        return BookingStatus.cancelled;
-      case 'BOARDED':
-        return BookingStatus.boarded;
-      case 'COMPLETED':
-        return BookingStatus.completed;
-      case 'REJECTED':
-        return BookingStatus.rejected;
-      default:
-        return BookingStatus.unknown;
+  const BookingStatus(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+
+  static BookingStatus fromString(Object? value) {
+    final text = value?.toString().toUpperCase();
+    for (final status in values) {
+      if (status != unknown && status.apiValue == text) return status;
     }
+    return unknown;
   }
 
-  String toApiString() {
-    switch (this) {
-      case BookingStatus.requested:
-        return 'REQUESTED';
-      case BookingStatus.confirmed:
-        return 'CONFIRMED';
-      case BookingStatus.cancelled:
-        return 'CANCELLED';
-      case BookingStatus.boarded:
-        return 'BOARDED';
-      case BookingStatus.completed:
-        return 'COMPLETED';
-      case BookingStatus.rejected:
-        return 'REJECTED';
-      case BookingStatus.unknown:
-        return 'UNKNOWN';
-    }
-  }
+  /// A booking can be cancelled until the trip starts.
+  bool get isCancellable =>
+      this == requested || this == grouped || this == confirmed;
+
+  /// Waiting for the backend to group/confirm it.
+  bool get isPending => this == requested || this == grouped;
+
+  /// The trip is over (or will not happen).
+  bool get isFinished => this == completed || this == cancelled;
 }
 
-/// Respuesta de creación o consulta de reserva (Booking).
+/// BookingResponse: `POST /bookings` (202), `GET /bookings` and
+/// `GET /bookings/{id}`.
 class BookingResponse {
   const BookingResponse({
     required this.bookingId,
     required this.status,
-    this.rawStatus,
     this.groupId,
     this.requestId,
-    this.passengerId,
-    this.createdAt,
+    this.estimatedAmount,
+    this.currency,
+    this.boardingPin,
+    this.qrToken,
   });
 
-  factory BookingResponse.fromJson(Map<String, dynamic> json) {
-    final rawStatusStr = json['status']?.toString() ?? 'REQUESTED';
-    return BookingResponse(
-      bookingId: json['bookingId']?.toString() ?? json['id']?.toString() ?? '',
-      status: BookingStatus.fromString(rawStatusStr),
-      rawStatus: rawStatusStr,
-      groupId: json['groupId']?.toString(),
-      requestId: json['requestId']?.toString(),
-      passengerId:
-          json['passengerId']?.toString() ?? json['userId']?.toString(),
-      createdAt: json['createdAt']?.toString(),
-    );
-  }
+  factory BookingResponse.fromJson(Map<String, dynamic> json) =>
+      BookingResponse(
+        bookingId: jsonString(json['bookingId']),
+        status: BookingStatus.fromString(json['status']),
+        groupId: jsonOptionalString(json['groupId']),
+        requestId: jsonOptionalString(json['requestId']),
+        estimatedAmount: jsonDouble(json['estimatedAmount']),
+        currency: jsonOptionalString(json['currency']),
+        boardingPin: jsonOptionalString(json['boardingPin']),
+        qrToken: jsonOptionalString(json['qrToken']),
+      );
 
   final String bookingId;
   final BookingStatus status;
-  final String? rawStatus;
   final String? groupId;
+
+  /// Id of the trip request this booking came from.
   final String? requestId;
-  final String? passengerId;
-  final String? createdAt;
+  final double? estimatedAmount;
+  final String? currency;
+
+  /// 6-digit boarding PIN, present once the booking is confirmed.
+  final String? boardingPin;
+
+  /// Value of the boarding QR code, present once the booking is confirmed.
+  final String? qrToken;
+
+  String? get formattedAmount =>
+      estimatedAmount == null ? null : formatMoney(estimatedAmount!, currency);
 }
 
-/// Respuesta de cancelación de reserva.
+/// `POST /bookings/{id}/cancel`.
 class BookingCancellationResponse {
   const BookingCancellationResponse({
     required this.bookingId,
@@ -92,20 +89,18 @@ class BookingCancellationResponse {
     required this.currency,
   });
 
-  factory BookingCancellationResponse.fromJson(Map<String, dynamic> json) {
-    return BookingCancellationResponse(
-      bookingId: json['bookingId']?.toString() ?? json['id']?.toString() ?? '',
-      status: BookingStatus.fromString(json['status']?.toString()),
-      penaltyAmount: (json['penaltyAmount'] as num?)?.toDouble() ?? 0.0,
-      currency: json['currency']?.toString() ?? 'PEN',
-    );
-  }
+  factory BookingCancellationResponse.fromJson(Map<String, dynamic> json) =>
+      BookingCancellationResponse(
+        bookingId: jsonString(json['bookingId']),
+        status: BookingStatus.fromString(json['status']),
+        penaltyAmount: jsonDouble(json['penaltyAmount']) ?? 0,
+        currency: jsonOptionalString(json['currency']) ?? 'PEN',
+      );
 
   final String bookingId;
   final BookingStatus status;
   final double penaltyAmount;
   final String currency;
 
-  String get formattedPenalty =>
-      '$currency ${penaltyAmount.toStringAsFixed(2)}';
+  String get formattedPenalty => formatMoney(penaltyAmount, currency);
 }
