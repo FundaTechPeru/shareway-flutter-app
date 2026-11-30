@@ -3,30 +3,44 @@ import 'package:flutter/widgets.dart';
 import '../../driver/data/driver_api_repository.dart';
 import '../../driver/domain/driver_api_models.dart';
 import '../../shared/data/shareway_api_client.dart';
+import '../data/auth_repository.dart';
+import '../domain/auth_models.dart';
 
 enum SessionStatus { restoring, signedOut, signedIn }
 
 /// Single source of truth for the signed-in account.
 ///
-/// It owns the only [ShareWayApiClient] of the app (the token lives in
-/// `SecureSessionStore`) and closes the session when an authenticated request
-/// answers `401`.
+/// Both repositories share the only [ShareWayApiClient] of the app (the token
+/// lives in `SecureSessionStore`). An authenticated request answering `401`
+/// closes the session; the public auth routes never do.
 class SessionController extends ChangeNotifier {
-  SessionController({required this.repository}) {
-    repository.client.onUnauthorized = _handleUnauthorized;
+  SessionController({required this.auth, required this.driverRepository})
+    : assert(
+        identical(auth.client, driverRepository.client),
+        'Auth and driver repositories must share the same client.',
+      ) {
+    auth.client.onUnauthorized = _handleUnauthorized;
   }
+
+  /// Builds both repositories on top of a single [client].
+  factory SessionController.withClient(ShareWayApiClient client) =>
+      SessionController(
+        auth: AuthRepository(client: client),
+        driverRepository: DriverApiRepository(client: client),
+      );
 
   static const expiredSessionMessage =
       'Tu sesión expiró. Vuelve a iniciar sesión.';
 
-  final DriverApiRepository repository;
+  final AuthRepository auth;
+  final DriverApiRepository driverRepository;
 
   SessionStatus _status = SessionStatus.restoring;
   DriverAccountSnapshot? _account;
   Object? _startupError;
   String? _notice;
 
-  ShareWayApiClient get client => repository.client;
+  ShareWayApiClient get client => auth.client;
   SessionStatus get status => _status;
   DriverAccountSnapshot? get account => _account;
 
@@ -41,7 +55,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> restore() async {
     try {
-      final account = await repository.restoreSession();
+      final account = await auth.restoreSession();
       _setAccount(account);
     } catch (error) {
       _startupError = error;
@@ -49,37 +63,51 @@ class SessionController extends ChangeNotifier {
     }
   }
 
-  Future<DriverAccountSnapshot> signIn({
+  /// Opens the session, or returns the code challenge to complete first.
+  Future<AuthResult> signIn({
     required String email,
     required String password,
   }) async {
-    final account = await repository.signIn(email: email, password: password);
-    _startupError = null;
-    _notice = null;
-    _setAccount(account);
-    return account;
+    final result = await auth.signIn(email: email, password: password);
+    if (result is AuthSuccess) _open(result.account);
+    return result;
   }
 
-  Future<void> register({
+  /// Creates the account; the email must be verified with the returned code.
+  Future<VerificationRequired> register({
     required String fullName,
     required String email,
     required String phone,
     required String password,
-  }) => repository.registerAccount(
+  }) => auth.register(
     fullName: fullName,
     email: email,
     phone: phone,
     password: password,
   );
 
+  /// Verifies the email / 2FA code and opens the session.
+  Future<DriverAccountSnapshot> verifyCode(
+    VerificationChallenge challenge,
+    String code,
+  ) async {
+    final result = await auth.verifyCode(challenge, code);
+    _open(result.account);
+    return result.account;
+  }
+
+  Future<VerificationChallenge> resendCode(VerificationChallenge challenge) =>
+      auth.resendCode(challenge);
+
   Future<DriverAccountSnapshot> activateDriver({
     required String licenseNumber,
     required EmergencyContactData emergencyContact,
   }) async {
-    final account = await repository.registerDriverProfile(
+    await driverRepository.registerDriverProfile(
       licenseNumber: licenseNumber,
       emergencyContact: emergencyContact,
     );
+    final account = await auth.loadAccount();
     _setAccount(account);
     return account;
   }
@@ -88,12 +116,18 @@ class SessionController extends ChangeNotifier {
     _startupError = null;
     _notice = notice;
     _setAccount(null);
-    await repository.signOut();
+    await auth.signOut();
   }
 
   void _handleUnauthorized() {
     if (_account == null) return;
     signOut(notice: expiredSessionMessage);
+  }
+
+  void _open(DriverAccountSnapshot account) {
+    _startupError = null;
+    _notice = null;
+    _setAccount(account);
   }
 
   void _setAccount(DriverAccountSnapshot? account) {
@@ -106,8 +140,8 @@ class SessionController extends ChangeNotifier {
 
   @override
   void dispose() {
-    if (repository.client.onUnauthorized == _handleUnauthorized) {
-      repository.client.onUnauthorized = null;
+    if (client.onUnauthorized == _handleUnauthorized) {
+      client.onUnauthorized = null;
     }
     super.dispose();
   }
