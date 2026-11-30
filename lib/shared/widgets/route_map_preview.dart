@@ -87,6 +87,9 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                   TileLayer(
                     urlTemplate: 'https://api.maptiler.com/maps/streets-v4/{z}/{x}/{y}.png?key={key}',
                     additionalOptions: {'key': _mapTilerApiKey},
+                    tileProvider: NetworkTileProvider(
+                      cachingProvider: const DisabledMapCachingProvider(),
+                    ),
                     userAgentPackageName: 'com.shareway.shareway_flutter_app',
                     maxNativeZoom: 19,
                     maxZoom: 19,
