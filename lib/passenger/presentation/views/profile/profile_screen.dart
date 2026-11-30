@@ -28,26 +28,11 @@ class ProfileScreen extends StatelessWidget {
     if (account == null) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (routeContext) => DriverActivationScreen(
+        // On success the session is closed and the login asks to sign in
+        // again, so the new token carries the DRIVER role.
+        builder: (_) => DriverActivationScreen(
           account: account,
-          onActivate:
-              ({required licenseNumber, required emergencyContact}) async {
-                final updated = await session.activateDriver(
-                  licenseNumber: licenseNumber,
-                  emergencyContact: emergencyContact,
-                );
-                // A DRIVER account is taken to the driver app by the session
-                // gate; otherwise the request is pending review.
-                if (updated.isDriver || !routeContext.mounted) return;
-                Navigator.of(routeContext).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Recibimos tus datos de conductor. Te avisaremos cuando se verifiquen.',
-                    ),
-                  ),
-                );
-              },
+          onActivate: session.activateDriver,
         ),
       ),
     );
