@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../driver/domain/driver_map_models.dart';
+import '../data/maptiler_routing.dart';
 import '../theme/app_theme.dart';
 import 'shareway_components.dart';
 
@@ -34,6 +35,52 @@ class RouteMapPreview extends StatefulWidget {
 
 class _RouteMapPreviewState extends State<RouteMapPreview> {
   bool _hasTileError = false;
+  List<LatLng>? _roadCoordinates;
+  bool _routeLoading = false;
+  String _routeSignature = '';
+  int _routeRequest = 0;
+
+  List<DriverMapPoint> get _effectivePoints {
+    final points = widget.points;
+    return points == null || points.isEmpty
+        ? DriverDemoMapRoutes.linceToSanIsidro
+        : points;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRoadRoute();
+  }
+
+  @override
+  void didUpdateWidget(RouteMapPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _loadRoadRoute();
+  }
+
+  void _loadRoadRoute() {
+    if (_mapTilerApiKey.isEmpty ||
+        (widget.points?.isEmpty ?? true) && !widget.allowDemoFallback) {
+      return;
+    }
+    final points = _effectivePoints;
+    final signature = points
+        .map((point) => '${point.latitude},${point.longitude}')
+        .join('|');
+    if (signature == _routeSignature) return;
+    _routeSignature = signature;
+    _roadCoordinates = null;
+    _routeLoading = true;
+    final request = ++_routeRequest;
+    MapTilerRouting.route(points, _mapTilerApiKey).then((route) {
+      if (!mounted || request != _routeRequest) return;
+      setState(() {
+        _roadCoordinates = route;
+        _routeLoading = false;
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,9 +100,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
         !widget.allowDemoFallback) {
       return _MapUnavailablePreview(height: widget.height);
     }
-    final points = providedPoints == null || providedPoints.isEmpty
-        ? DriverDemoMapRoutes.linceToSanIsidro
-        : providedPoints;
+    final points = _effectivePoints;
     final coordinates = points
         .map((point) => LatLng(point.latitude, point.longitude))
         .toList(growable: false);
@@ -102,7 +147,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                     PolylineLayer(
                       polylines: [
                         Polyline(
-                          points: coordinates,
+                          points: _roadCoordinates ?? coordinates,
                           color: ShareWayColors.primary,
                           strokeWidth: 4,
                           borderColor: Colors.white,
@@ -151,7 +196,11 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
               left: 10,
               child: _MapLabel(
                 icon: Icons.alt_route_rounded,
-                label: widget.routeLabel,
+                label: _roadCoordinates != null
+                    ? 'Ruta calculada por calles'
+                    : _routeLoading
+                    ? 'Calculando ruta...'
+                    : widget.routeLabel,
               ),
             ),
             Positioned(
