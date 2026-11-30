@@ -32,6 +32,10 @@ class SessionController extends ChangeNotifier {
   static const expiredSessionMessage =
       'Tu sesión expiró. Vuelve a iniciar sesión.';
 
+  static const driverProfileCreatedMessage =
+      'Tu perfil de conductor fue creado. Inicia sesión de nuevo para '
+      'continuar.';
+
   final AuthRepository auth;
   final DriverApiRepository driverRepository;
 
@@ -39,6 +43,7 @@ class SessionController extends ChangeNotifier {
   DriverAccountSnapshot? _account;
   Object? _startupError;
   String? _notice;
+  String? _signInEmail;
 
   ShareWayApiClient get client => auth.client;
   SessionStatus get status => _status;
@@ -49,6 +54,9 @@ class SessionController extends ChangeNotifier {
 
   /// Informative message for the login screen (e.g. expired session).
   String? get notice => _notice;
+
+  /// Email to prefill in the login after a forced sign out.
+  String? get signInEmail => _signInEmail;
 
   /// Id of the signed-in user, or an empty string when signed out.
   String get userId => _account?.id ?? '';
@@ -99,24 +107,36 @@ class SessionController extends ChangeNotifier {
   Future<VerificationChallenge> resendCode(VerificationChallenge challenge) =>
       auth.resendCode(challenge);
 
-  Future<DriverAccountSnapshot> activateDriver({
+  /// "Quiero ser conductor": creates the driver profile and closes the
+  /// session, like the web. The current token still carries the PASSENGER
+  /// role, so driver calls would answer "This operation requires the role
+  /// DRIVER" until the user signs in again and gets a DRIVER token.
+  Future<void> activateDriver({
     required String licenseNumber,
     required EmergencyContactData emergencyContact,
   }) async {
+    final email = _account?.email;
     await driverRepository.registerDriverProfile(
       licenseNumber: licenseNumber,
       emergencyContact: emergencyContact,
     );
-    final account = await auth.loadAccount();
-    _setAccount(account);
-    return account;
+    await signOut(notice: driverProfileCreatedMessage, email: email);
   }
 
-  Future<void> signOut({String? notice}) async {
+  Future<void> signOut({String? notice, String? email}) async {
     _startupError = null;
     _notice = notice;
+    _signInEmail = email;
     _setAccount(null);
     await auth.signOut();
+  }
+
+  /// Hides the login notice (e.g. when going back to the welcome screen).
+  void clearNotice() {
+    if (_notice == null && _startupError == null) return;
+    _notice = null;
+    _startupError = null;
+    notifyListeners();
   }
 
   void _handleUnauthorized() {
@@ -127,6 +147,7 @@ class SessionController extends ChangeNotifier {
   void _open(DriverAccountSnapshot account) {
     _startupError = null;
     _notice = null;
+    _signInEmail = null;
     _setAccount(account);
   }
 

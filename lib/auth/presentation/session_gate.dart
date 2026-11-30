@@ -112,7 +112,9 @@ class _SessionGateState extends State<SessionGate> {
     }
     final account = session.account;
     if (account == null) {
-      if (_showWelcome) {
+      // A notice (expired session, new driver profile) goes straight to the
+      // login so the user reads it.
+      if (_showWelcome && session.notice == null) {
         return ShareWayWelcomeScreen(
           onCreateAccount: _openRegistration,
           onSignIn: () => setState(() => _showWelcome = false),
@@ -121,8 +123,15 @@ class _SessionGateState extends State<SessionGate> {
       return SignInScreen(
         onSignIn: _signIn,
         startupMessage: _flowMessage ?? _loginMessage(session),
+        initialEmail: session.signInEmail,
         onCreateAccount: _openRegistration,
-        onBackToWelcome: () => setState(() => _showWelcome = true),
+        onBackToWelcome: () {
+          session.clearNotice();
+          setState(() {
+            _showWelcome = true;
+            _flowMessage = null;
+          });
+        },
       );
     }
     if (account.isDriver) {
@@ -153,6 +162,7 @@ class SignInScreen extends StatefulWidget {
     required this.onCreateAccount,
     required this.onBackToWelcome,
     this.startupMessage,
+    this.initialEmail,
   });
 
   final Future<void> Function(String email, String password) onSignIn;
@@ -160,13 +170,16 @@ class SignInScreen extends StatefulWidget {
   final VoidCallback onBackToWelcome;
   final String? startupMessage;
 
+  /// Prefilled email (e.g. after creating the driver profile).
+  final String? initialEmail;
+
   @override
   State<SignInScreen> createState() => _SignInScreenState();
 }
 
 class _SignInScreenState extends State<SignInScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _email = TextEditingController();
+  late final _email = TextEditingController(text: widget.initialEmail);
   final _password = TextEditingController();
   bool _busy = false;
   bool _hidePassword = true;
