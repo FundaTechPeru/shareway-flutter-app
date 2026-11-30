@@ -10,29 +10,70 @@ import 'package:shareway_flutter_app/app_routes.dart';
 import 'package:shareway_flutter_app/auth/application/session_controller.dart';
 import 'package:shareway_flutter_app/auth/presentation/driver_activation_screen.dart';
 import 'package:shareway_flutter_app/auth/presentation/session_gate.dart';
+import 'package:shareway_flutter_app/auth/presentation/verify_code_screen.dart';
 import 'package:shareway_flutter_app/driver/data/demo_driver_repository.dart';
-import 'package:shareway_flutter_app/driver/data/driver_api_repository.dart';
 import 'package:shareway_flutter_app/driver/presentation/driver_controller.dart';
 import 'package:shareway_flutter_app/driver/presentation/driver_shell.dart';
 import 'package:shareway_flutter_app/passenger/presentation/passenger_shell.dart';
-import 'package:shareway_flutter_app/shared/data/secure_session_store.dart';
 import 'package:shareway_flutter_app/shared/data/shareway_api_client.dart';
 
 const _tokenKey = 'shareway.access_token';
 
+/// How the fake gateway answers `POST /auth/login`.
+enum _LoginMode { token, twoFactor, emailNotVerified }
+
+const _validCode = '123456';
+
+Map<String, Object?> _challenge(String purpose) => {
+  'purpose': purpose,
+  'challengeId': 'challenge-1',
+  'maskedEmail': 'l***@upc.edu.pe',
+  'expiresIn': 600,
+  'resendAvailableIn': 60,
+};
+
 /// Fake gateway: `/users/me` answers with the current [role].
 class _FakeGateway {
-  _FakeGateway({required this.role});
+  _FakeGateway({required this.role, this.loginMode = _LoginMode.token});
 
   String role;
+  _LoginMode loginMode;
   final requests = <http.Request>[];
   bool rejectProtectedRoutes = false;
 
   late final client = MockClient((request) async {
     requests.add(request);
     final path = request.url.path;
+    if (path == '/api/v1/auth/register') {
+      return _json(_challenge('EMAIL_VERIFICATION'), 201);
+    }
     if (path == '/api/v1/auth/login' && request.method == 'POST') {
-      return _json({'accessToken': 'fresh-token'});
+      return switch (loginMode) {
+        _LoginMode.token => _json({'accessToken': 'fresh-token'}),
+        _LoginMode.twoFactor => _json({
+          'twoFactorRequired': true,
+          ..._challenge('LOGIN_2FA'),
+        }, 202),
+        _LoginMode.emailNotVerified => _json({
+          'status': 403,
+          'error': 'Forbidden',
+          'message': 'Email not verified',
+          'code': 'EMAIL_NOT_VERIFIED',
+          ..._challenge('EMAIL_VERIFICATION'),
+        }, 403),
+      };
+    }
+    if (path == '/api/v1/auth/email/verify' ||
+        path == '/api/v1/auth/2fa/verify') {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      if (body['code'] != _validCode) {
+        return _json({
+          'message': 'Invalid code',
+          'code': 'INVALID_CODE',
+          'remainingAttempts': 2,
+        }, 400);
+      }
+      return _json({'accessToken': 'verified-token'});
     }
     if (rejectProtectedRoutes) {
       return _json({'message': 'Token expirado'}, 401);
@@ -70,13 +111,10 @@ Future<SessionController> _pumpApp(
   String? storedToken,
 }) async {
   FlutterSecureStorage.setMockInitialValues({_tokenKey: ?storedToken});
-  final session = SessionController(
-    repository: DriverApiRepository(
-      client: ShareWayApiClient(
-        baseUrl: 'https://gateway.example',
-        client: gateway.client,
-      ),
-      sessionStore: SecureSessionStore(),
+  final session = SessionController.withClient(
+    ShareWayApiClient(
+      baseUrl: 'https://gateway.example',
+      client: gateway.client,
     ),
   );
   addTearDown(session.dispose);
@@ -230,6 +268,90 @@ void main() {
     expect(unauthorized, 1);
   });
 
+  testWidgets('registering opens the email code and then the passenger app', (
+    tester,
+  ) async {
+    final gateway = _FakeGateway(role: 'PASSENGER');
+    await _pumpApp(tester, gateway: gateway);
+
+    await tester.scrollUntilVisible(find.text('Crear cuenta'), 200);
+    await tester.tap(find.text('Crear cuenta'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Lucía Ramos');
+    await tester.enterText(fields.at(1), 'lucia@upc.edu.pe');
+    await tester.enterText(fields.at(2), '987654321');
+    await tester.enterText(fields.at(3), 'Secreta123');
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.tap(find.byType(Checkbox));
+    final submit = find.widgetWithText(FilledButton, 'Continuar');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VerifyCodeScreen), findsOneWidget);
+    expect(find.text('Verifica tu correo'), findsOneWidget);
+    expect(find.textContaining('l***@upc.edu.pe'), findsOneWidget);
+    expect(find.textContaining('SMS'), findsNothing);
+
+    await _enterCode(tester, _validCode);
+
+    expect(find.byType(VerifyCodeScreen), findsNothing);
+    expect(find.byType(PassengerShell), findsOneWidget);
+    final verify = gateway.requests.lastWhere(
+      (r) => r.url.path == '/api/v1/auth/email/verify',
+    );
+    expect(jsonDecode(verify.body), {
+      'challengeId': 'challenge-1',
+      'code': _validCode,
+    });
+    expect(
+      await const FlutterSecureStorage().read(key: _tokenKey),
+      'verified-token',
+    );
+  });
+
+  testWidgets('a 2FA login asks for the code and then routes by role', (
+    tester,
+  ) async {
+    final gateway = _FakeGateway(
+      role: 'DRIVER',
+      loginMode: _LoginMode.twoFactor,
+    );
+    await _pumpApp(tester, gateway: gateway);
+    await _signInFromWelcome(tester);
+
+    expect(find.text('Verificación en dos pasos'), findsOneWidget);
+    expect(find.byType(DriverShell), findsNothing);
+
+    await _enterCode(tester, _validCode);
+
+    expect(find.byType(VerifyCodeScreen), findsNothing);
+    expect(find.byType(DriverShell), findsOneWidget);
+    expect(
+      gateway.requests.any((r) => r.url.path == '/api/v1/auth/2fa/verify'),
+      isTrue,
+    );
+  });
+
+  testWidgets('an unverified account is sent to verify its email', (
+    tester,
+  ) async {
+    final gateway = _FakeGateway(
+      role: 'PASSENGER',
+      loginMode: _LoginMode.emailNotVerified,
+    );
+    await _pumpApp(tester, gateway: gateway);
+    await _signInFromWelcome(tester);
+
+    expect(find.byType(VerifyCodeScreen), findsOneWidget);
+    expect(find.text('Verifica tu correo'), findsOneWidget);
+
+    await _enterCode(tester, _validCode);
+    expect(find.byType(PassengerShell), findsOneWidget);
+  });
+
   test('every passenger route used with pushNamed is registered', () {
     final routes = buildAppRoutes(
       driverController: DriverController(DemoDriverRepository()),
@@ -263,4 +385,22 @@ void main() {
       expect(routes, contains(name));
     }
   });
+}
+
+Future<void> _signInFromWelcome(WidgetTester tester) async {
+  await tester.scrollUntilVisible(find.text('Ya tengo cuenta'), 200);
+  await tester.tap(find.text('Ya tengo cuenta'));
+  await tester.pump();
+  await tester.enterText(find.byType(TextFormField).at(0), 'lucia@upc.edu.pe');
+  await tester.enterText(find.byType(TextFormField).at(1), 'Secreta123');
+  final submit = find.widgetWithText(FilledButton, 'Iniciar sesión');
+  await tester.ensureVisible(submit);
+  await tester.tap(submit);
+  await tester.pumpAndSettle();
+}
+
+/// Pastes the whole code in the first box (auto-submits when complete).
+Future<void> _enterCode(WidgetTester tester, String code) async {
+  await tester.enterText(find.byKey(const ValueKey('otp-0')), code);
+  await tester.pumpAndSettle();
 }

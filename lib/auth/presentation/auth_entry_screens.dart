@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../driver/domain/driver_api_models.dart';
+import '../domain/auth_models.dart';
 import '../../shared/data/shareway_api_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/shareway_components.dart';
@@ -135,21 +135,20 @@ class AccountRegistrationScreen extends StatefulWidget {
   const AccountRegistrationScreen({
     super.key,
     required this.onRegister,
-    required this.onContinue,
+    required this.onVerificationRequired,
   });
 
-  final Future<void> Function({
+  /// Creates the account; the backend answers with an email code challenge.
+  final Future<VerificationRequired> Function({
     required String fullName,
     required String email,
     required String phone,
     required String password,
   })
   onRegister;
-  final Future<DriverAccountSnapshot> Function({
-    required String email,
-    required String password,
-  })
-  onContinue;
+
+  /// Opens the code screen to verify the new account's email.
+  final void Function(VerificationRequired verification) onVerificationRequired;
 
   @override
   State<AccountRegistrationScreen> createState() =>
@@ -162,10 +161,8 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
   final _email = TextEditingController();
   final _phone = TextEditingController();
   final _password = TextEditingController();
-  final _code = TextEditingController();
   bool _acceptTerms = false;
   bool _hidePassword = true;
-  bool _phoneStep = false;
   bool _busy = false;
   String? _error;
 
@@ -175,7 +172,6 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
     _email.dispose();
     _phone.dispose();
     _password.dispose();
-    _code.dispose();
     super.dispose();
   }
 
@@ -193,13 +189,13 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
       _error = null;
     });
     try {
-      await widget.onRegister(
+      final verification = await widget.onRegister(
         fullName: _fullName.text.trim(),
         email: _email.text.trim(),
         phone: _phone.text.trim(),
         password: _password.text,
       );
-      if (mounted) setState(() => _phoneStep = true);
+      if (mounted) widget.onVerificationRequired(verification);
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -208,24 +204,6 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
               : friendlyAuthMessage(error);
         });
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _continuePrototype() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final account = await widget.onContinue(
-        email: _email.text.trim(),
-        password: _password.text,
-      );
-      if (mounted) Navigator.of(context).pop(account);
-    } catch (error) {
-      if (mounted) setState(() => _error = friendlyAuthMessage(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -278,27 +256,16 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       leading: IconButton(
-        onPressed: () {
-          if (_phoneStep) {
-            setState(() {
-              _phoneStep = false;
-              _error = null;
-            });
-          } else {
-            Navigator.of(context).maybePop();
-          }
-        },
+        onPressed: () => Navigator.of(context).maybePop(),
         icon: const Icon(Icons.arrow_back_rounded),
       ),
-      title: Text(_phoneStep ? 'Verificar celular' : 'Crear cuenta'),
+      title: const Text('Crear cuenta'),
     ),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
-          child: _phoneStep
-              ? _buildPhoneStep(context)
-              : _buildRegistration(context),
+          child: _buildRegistration(context),
         ),
       ),
     ),
@@ -447,59 +414,6 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
         ),
       ],
     ),
-  );
-
-  Widget _buildPhoneStep(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-    children: [
-      Text(
-        'Verifica tu celular',
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
-      const SizedBox(height: 6),
-      Text(
-        'Enviaremos un código de 6 dígitos por SMS al ${_phone.text.trim()}.',
-        style: Theme.of(context).textTheme.bodyMedium,
-      ),
-      const SizedBox(height: 22),
-      TextField(
-        controller: _code,
-        enabled: false,
-        keyboardType: TextInputType.number,
-        maxLength: 6,
-        textAlign: TextAlign.center,
-        decoration: const InputDecoration(
-          counterText: '',
-          hintText: '·  ·  ·  ·  ·  ·',
-          hintStyle: TextStyle(fontSize: 22, letterSpacing: 8),
-        ),
-      ),
-      const SizedBox(height: 14),
-      const _RegistrationMessage(
-        message: 'El proveedor de SMS aún no está conectado; no se enviará ningún código real.',
-      ),
-      const SizedBox(height: 20),
-      FilledButton(onPressed: null, child: const Text('Verificar')),
-      const SizedBox(height: 10),
-      OutlinedButton(
-        onPressed: _busy ? null : _continuePrototype,
-        child: _busy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Text('Continuar en modo prototipo'),
-      ),
-      const SizedBox(height: 10),
-      TextButton(
-        onPressed: () => setState(() {
-          _phoneStep = false;
-          _error = null;
-        }),
-        child: const Text('Cambiar número'),
-      ),
-    ],
   );
 }
 

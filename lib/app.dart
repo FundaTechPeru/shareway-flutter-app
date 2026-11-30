@@ -4,7 +4,6 @@ import 'app_routes.dart';
 import 'auth/application/session_controller.dart';
 import 'auth/presentation/session_gate.dart';
 import 'driver/data/demo_driver_repository.dart';
-import 'driver/data/driver_api_repository.dart';
 import 'driver/presentation/driver_controller.dart';
 import 'driver/presentation/driver_shell.dart';
 import 'shared/data/shareway_api_client.dart';
@@ -24,10 +23,7 @@ class ShareWayApp extends StatefulWidget {
 class _ShareWayAppState extends State<ShareWayApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final SessionController _session =
-      widget.session ??
-      SessionController(
-        repository: DriverApiRepository(client: ShareWayApiClient()),
-      );
+      widget.session ?? SessionController.withClient(ShareWayApiClient());
   late final DriverController _driverController =
       widget.driverController ?? DriverController(DemoDriverRepository());
   String? _lastRole;

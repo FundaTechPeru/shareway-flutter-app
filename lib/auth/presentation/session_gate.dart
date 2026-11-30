@@ -8,8 +8,10 @@ import '../../passenger/presentation/passenger_shell.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/shareway_components.dart';
 import '../application/session_controller.dart';
+import '../domain/auth_models.dart';
 import 'auth_entry_screens.dart';
 import 'auth_feedback.dart';
+import 'verify_code_screen.dart';
 
 /// Single entry point of the app: restores the session, shows the login when
 /// there is none and, once signed in, opens the app that matches the role
@@ -38,6 +40,9 @@ class SessionGate extends StatefulWidget {
 class _SessionGateState extends State<SessionGate> {
   late bool _showSplash = widget.showSplash;
   bool _showWelcome = true;
+
+  /// Why the user was sent back to the login (e.g. challenge locked).
+  String? _flowMessage;
   Timer? _splashTimer;
 
   @override
@@ -56,18 +61,46 @@ class _SessionGateState extends State<SessionGate> {
     super.dispose();
   }
 
-  Future<void> _openRegistration() async {
+  void _openRegistration() {
     final session = SessionScope.read(context);
-    final account = await Navigator.of(context).push<Object?>(
+    Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => AccountRegistrationScreen(
           onRegister: session.register,
-          onContinue: session.signIn,
+          onVerificationRequired: _openVerification,
         ),
       ),
     );
-    if (!mounted || account == null) return;
-    setState(() => _showWelcome = false);
+  }
+
+  Future<void> _signIn(String email, String password) async {
+    setState(() => _flowMessage = null);
+    final result = await SessionScope.read(context)
+        .signIn(email: email, password: password);
+    if (result is VerificationRequired && mounted) _openVerification(result);
+  }
+
+  /// Opens the code screen; the challenge only lives in that route.
+  void _openVerification(VerificationRequired verification) {
+    final session = SessionScope.read(context);
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => VerifyCodeScreen(
+          challenge: verification.challenge,
+          onVerify: session.verifyCode,
+          onResend: session.resendCode,
+          onRestartRequired: _returnToLogin,
+        ),
+      ),
+    );
+  }
+
+  void _returnToLogin(String message) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {
+      _showWelcome = false;
+      _flowMessage = message;
+    });
   }
 
   @override
@@ -86,9 +119,8 @@ class _SessionGateState extends State<SessionGate> {
         );
       }
       return SignInScreen(
-        onSignIn: (email, password) =>
-            session.signIn(email: email, password: password),
-        startupMessage: _loginMessage(session),
+        onSignIn: _signIn,
+        startupMessage: _flowMessage ?? _loginMessage(session),
         onCreateAccount: _openRegistration,
         onBackToWelcome: () => setState(() => _showWelcome = true),
       );
@@ -97,7 +129,7 @@ class _SessionGateState extends State<SessionGate> {
       return DriverShell(
         controller: widget.driverController,
         account: account,
-        apiRepository: session.repository,
+        apiRepository: session.driverRepository,
         onSignOut: session.signOut,
       );
     }
