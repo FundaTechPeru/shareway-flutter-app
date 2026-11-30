@@ -192,9 +192,8 @@ void main() {
     expect(find.byType(PassengerShell), findsNothing);
   });
 
-  testWidgets('"Quiero ser conductor" is an optional profile action', (
-    tester,
-  ) async {
+  testWidgets('"Quiero ser conductor" creates the profile and asks to '
+      'sign in again', (tester) async {
     final gateway = _FakeGateway(role: 'PASSENGER');
     await _pumpApp(tester, gateway: gateway, storedToken: 'stored-token');
 
@@ -213,8 +212,42 @@ void main() {
     await tester.tap(find.text('Crear perfil de conductor'));
     await tester.pumpAndSettle();
 
+    final create = gateway.requests.lastWhere(
+      (r) => r.url.path == '/api/v1/users/me/driver-profile',
+    );
+    expect(create.method, 'POST');
+    expect(create.headers['Authorization'], 'Bearer stored-token');
+
+    // The PASSENGER token cannot call driver routes: back to the login.
     expect(find.byType(DriverActivationScreen), findsNothing);
+    expect(find.byType(PassengerShell), findsNothing);
+    expect(find.byType(DriverShell), findsNothing);
+    expect(find.byType(SignInScreen), findsOneWidget);
+    expect(
+      find.text(
+        'Tu perfil de conductor fue creado. Inicia sesión de nuevo para '
+        'continuar.',
+      ),
+      findsOneWidget,
+    );
+    final emailField = tester.widget<TextFormField>(
+      find.byType(TextFormField).at(0),
+    );
+    expect(emailField.controller!.text, 'lucia@upc.edu.pe');
+    expect(await const FlutterSecureStorage().read(key: _tokenKey), isNull);
+
+    // Signing in again gets a DRIVER token and opens the driver app.
+    await tester.enterText(find.byType(TextFormField).at(1), 'Secreta123');
+    final submit = find.widgetWithText(FilledButton, 'Iniciar sesión');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
     expect(find.byType(DriverShell), findsOneWidget);
+    expect(
+      await const FlutterSecureStorage().read(key: _tokenKey),
+      'fresh-token',
+    );
   });
 
   testWidgets('a 401 on a protected route closes the session', (tester) async {
