@@ -70,10 +70,10 @@ void main() {
       await repository.listTripGroups();
       await repository.listGroupProposals('group-id');
       await repository.createTripGroup(
-        operationZone: 'LIMA_METROPOLITANA',
+        operationZone: 'SAN_ISIDRO',
         date: DateTime(2026, 12, 1),
-        startTime: '07:00:00',
-        endTime: '09:00:00',
+        startTime: '07:00',
+        endTime: '09:00',
         seats: 4,
       );
       await repository.respondToTripGroup('group-id', accept: true);
@@ -85,6 +85,13 @@ void main() {
       await repository.startTrip('trip-id');
       await repository.finishTrip('trip-id');
 
+      expect(jsonDecode(requests[2].body), {
+        'operationZone': 'SAN_ISIDRO',
+        'availableDate': '2026-12-01',
+        'startTime': '07:00',
+        'endTime': '09:00',
+        'availableSeats': 4,
+      });
       expect(requests.map((request) => request.url.path), [
         '/api/v1/driver-availabilities',
         '/api/v1/driver-availabilities/group-id/match-proposals',
