@@ -19,6 +19,22 @@ bool requiresNewSignIn(Object error) =>
     error is ShareWayApiException &&
     verificationRestartCodes.contains(error.code);
 
+const invalidCurrentPasswordMessage = 'La contraseña actual no es correcta.';
+const passwordUnchangedMessage =
+    'La nueva contraseña debe ser distinta de la actual.';
+const adminAccountMessage = 'Esta cuenta no se puede eliminar desde aquí.';
+
+/// Message for the account actions (edit profile, password, deletion).
+/// A `400` is a validation error of the sent data.
+String friendlyAccountMessage(Object error) {
+  if (error is ShareWayApiException &&
+      error.code == null &&
+      error.statusCode == 400) {
+    return 'Revisa los datos ingresados e inténtalo de nuevo.';
+  }
+  return friendlyAuthMessage(error);
+}
+
 /// Turns an auth/session error into a message for the user.
 String friendlyAuthMessage(Object error) {
   if (error is ShareWayApiException) {
@@ -57,6 +73,12 @@ String? _messageForCode(ShareWayApiException error) {
       return 'Ya no puedes pedir más códigos. Vuelve a iniciar sesión.';
     case 'EMAIL_DELIVERY_FAILED':
       return 'No pudimos enviar el correo. Intenta de nuevo en unos minutos.';
+    case 'INVALID_CURRENT_PASSWORD':
+      return invalidCurrentPasswordMessage;
+    case 'PASSWORD_UNCHANGED':
+      return passwordUnchangedMessage;
+    case 'ADMIN_ACCOUNT':
+      return adminAccountMessage;
   }
   return null;
 }
