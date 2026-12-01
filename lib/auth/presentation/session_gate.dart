@@ -113,11 +113,22 @@ class _SessionGateState extends State<SessionGate> {
     final account = session.account;
     if (account == null) {
       // A notice (expired session, new driver profile) goes straight to the
-      // login so the user reads it.
-      if (_showWelcome && session.notice == null) {
+      // login so the user reads it; a deleted account goes to the welcome.
+      final welcomeNotice = session.welcomeNotice;
+      if (welcomeNotice != null || (_showWelcome && session.notice == null)) {
         return ShareWayWelcomeScreen(
-          onCreateAccount: _openRegistration,
-          onSignIn: () => setState(() => _showWelcome = false),
+          notice: welcomeNotice,
+          onCreateAccount: () {
+            session.clearNotice();
+            _openRegistration();
+          },
+          onSignIn: () {
+            session.clearNotice();
+            setState(() {
+              _showWelcome = false;
+              _flowMessage = null;
+            });
+          },
         );
       }
       return SignInScreen(

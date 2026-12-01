@@ -177,6 +177,52 @@ class AuthRepository {
     return DriverAccountSnapshot.fromJson(user, driverProfile);
   }
 
+  /// `PATCH /users/me` with only the fields that changed. The answer has the
+  /// same body as `GET /users/me`; the driver data of [current] is kept.
+  Future<DriverAccountSnapshot> updateProfile({
+    required DriverAccountSnapshot current,
+    String? fullName,
+    String? phone,
+  }) async {
+    final body = <String, Object?>{
+      if (fullName != null) 'fullName': fullName.trim(),
+      if (phone != null) 'phone': phone.replaceAll(RegExp(r'[^+0-9]'), ''),
+    };
+    if (body.isEmpty) {
+      throw ArgumentError('At least one field must be updated.');
+    }
+    final user = await client.patchMap('/api/v1/users/me', body);
+    final updated = DriverAccountSnapshot.fromJson(user, null);
+    return DriverAccountSnapshot(
+      id: updated.id.isEmpty ? current.id : updated.id,
+      fullName: updated.fullName,
+      email: updated.email.isEmpty ? current.email : updated.email,
+      phone: updated.phone,
+      role: updated.role.isEmpty ? current.role : updated.role,
+      driverStatus: current.driverStatus,
+      licenseNumber: current.licenseNumber,
+      emergencyContact: current.emergencyContact,
+    );
+  }
+
+  /// `PUT /users/me/password` → `204`. A wrong current password answers
+  /// `422 INVALID_CURRENT_PASSWORD` (never `401`, so the session stays open).
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await client.putMap('/api/v1/users/me/password', {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+  }
+
+  /// `POST /users/me/deletion` → `204`; then the stored token is dropped.
+  Future<void> deleteAccount({required String password}) async {
+    await client.postMap('/api/v1/users/me/deletion', {'password': password});
+    await signOut();
+  }
+
   Future<void> signOut() async {
     client.bearerToken = null;
     await _sessionStore.clearToken();

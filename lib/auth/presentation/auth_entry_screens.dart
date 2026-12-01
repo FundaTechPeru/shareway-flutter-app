@@ -70,10 +70,14 @@ class ShareWayWelcomeScreen extends StatelessWidget {
     super.key,
     required this.onCreateAccount,
     required this.onSignIn,
+    this.notice,
   });
 
   final VoidCallback onCreateAccount;
   final VoidCallback onSignIn;
+
+  /// Informative message on top (e.g. "Tu cuenta fue eliminada.").
+  final String? notice;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -85,6 +89,10 @@ class ShareWayWelcomeScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
             children: [
               const Center(child: ShareWayWordmark()),
+              if (notice != null) ...[
+                const SizedBox(height: 18),
+                AuthMessageBanner(message: notice!, isError: false),
+              ],
               const SizedBox(height: 28),
               const _RouteIllustration(),
               const SizedBox(height: 22),
