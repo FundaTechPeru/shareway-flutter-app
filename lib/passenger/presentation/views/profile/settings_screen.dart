@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../account/presentation/change_password_screen.dart';
 import '../../../../auth/application/session_controller.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
@@ -20,9 +21,9 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  void _open(Widget screen) => Navigator.of(
-    context,
-  ).push<void>(MaterialPageRoute(builder: (_) => screen));
+  void _open(Widget screen) =>
+      Navigator.of(context)
+          .push<void>(MaterialPageRoute(builder: (_) => screen));
 
   void _logout() => SessionScope.read(context).signOut();
 
@@ -126,9 +127,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => _open(const LocationPermissionScreen()),
                   ),
                   const Divider(),
-                  const _ComingSoonRow(
+                  _LinkRow(
                     icon: Icons.lock_outline,
-                    title: 'Cambiar contraseña',
+                    label: 'Cambiar contraseña',
+                    onTap: () => _open(const ChangePasswordScreen()),
                   ),
                   const Divider(),
                   _LinkRow(

@@ -246,7 +246,7 @@ void main() {
   });
 
   group('Perfil', () {
-    testWidgets('"Editar perfil" shows GET /users/me read-only', (
+    testWidgets('"Editar perfil" edits the data of GET /users/me', (
       tester,
     ) async {
       final gateway = _Gateway();
@@ -256,9 +256,10 @@ void main() {
       expect(find.text('Lucía Ramos Díaz'), findsOneWidget);
       expect(find.text('lucia@upc.edu.pe'), findsOneWidget);
       expect(find.text('+51987654321'), findsOneWidget);
-      expect(find.byType(TextField), findsNothing);
-      expect(find.text('Guardar cambios'), findsNothing);
-      expect(find.text('Próximamente'), findsNWidgets(2));
+      // Name and phone are editable; the email is read-only.
+      expect(find.byType(TextField), findsNWidgets(2));
+      expect(find.text('Guardar cambios'), findsOneWidget);
+      expect(find.text('Próximamente'), findsNothing);
       expect(find.text('Cambiar contraseña'), findsOneWidget);
       expect(find.text('Eliminar mi cuenta'), findsOneWidget);
     });

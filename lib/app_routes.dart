@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'account/presentation/change_password_screen.dart';
 import 'auth/presentation/session_gate.dart';
 import 'driver/presentation/driver_controller.dart';
 import 'passenger/presentation/passenger_shell.dart';
@@ -59,6 +60,7 @@ Map<String, WidgetBuilder> buildAppRoutes({
   EmergencyContactsScreen.routeName: (_) => const EmergencyContactsScreen(),
   EditProfileScreen.routeName: (_) => const EditProfileScreen(),
   SettingsScreen.routeName: (_) => const SettingsScreen(),
+  ChangePasswordScreen.routeName: (_) => const ChangePasswordScreen(),
   LiveTrackingScreen.routeName: (_) => const LiveTrackingScreen(),
   EmergencyAlertScreen.routeName: (_) => const EmergencyAlertScreen(),
   ExpiredLinkScreen.routeName: (_) => const ExpiredLinkScreen(),

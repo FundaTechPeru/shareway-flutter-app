@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../passenger/presentation/views/profile/edit_profile_screen.dart';
 import '../data/driver_api_repository.dart';
 import '../domain/driver_api_models.dart';
 import '../../shared/theme/app_theme.dart';
@@ -200,6 +201,16 @@ class _DriverProfileScreenState extends State<DriverProfileScreen> {
                 label: 'Editar perfil y vehículo',
                 onTap: () => _openSetup(context, 0),
               ),
+              if (isRemote)
+                _ProfileOption(
+                  icon: Icons.manage_accounts_outlined,
+                  label: 'Mi cuenta',
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => const EditProfileScreen(),
+                    ),
+                  ),
+                ),
               _ProfileOption(
                 icon: Icons.verified_user_outlined,
                 label: 'Documentos y habilitación',
