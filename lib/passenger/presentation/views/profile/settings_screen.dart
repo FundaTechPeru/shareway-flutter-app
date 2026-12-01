@@ -163,7 +163,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: AppSpacing.sm),
             const Center(
-              child: Text('ShareWay 0.1.0', style: AppTypography.support),
+              child: Text('ShareWay 0.1.1', style: AppTypography.support),
             ),
           ],
         ),
