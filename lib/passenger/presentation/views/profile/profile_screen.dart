@@ -6,9 +6,10 @@ import '../../../../driver/domain/driver_api_models.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
+import '../../../../shared/presentation/support_screen.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/coming_soon.dart';
 import '../booking/payment_methods_screen.dart';
-import '../trips/recurring_trip_form_screen.dart';
 import 'blocked_users_screen.dart';
 import 'edit_profile_screen.dart';
 import 'emergency_contacts_screen.dart';
@@ -81,12 +82,9 @@ class ProfileScreen extends StatelessWidget {
                             .pushNamed(EmergencyContactsScreen.routeName),
                   ),
                   const Divider(),
-                  _MenuRow(
+                  const _MenuRow(
                     icon: Icons.repeat,
                     label: 'Viajes recurrentes',
-                    onTap: () =>
-                        Navigator.of(context)
-                            .pushNamed(RecurringTripFormScreen.routeName),
                   ),
                   const Divider(),
                   _MenuRow(
@@ -114,7 +112,9 @@ class ProfileScreen extends StatelessWidget {
                   _MenuRow(
                     icon: Icons.help_outline,
                     label: 'Ayuda y soporte',
-                    onTap: () {},
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(builder: (_) => const SupportScreen()),
+                    ),
                   ),
                 ],
               ),
@@ -159,7 +159,7 @@ class _Header extends StatelessWidget {
     final name = profile?.fullName.isNotEmpty == true
         ? profile!.fullName
         : 'Pasajero ShareWay';
-    final email = profile?.email ?? 'pasajero@shareway.pe';
+    final email = profile?.email ?? '';
 
     return Row(
       children: [
@@ -195,33 +195,14 @@ class _Header extends StatelessWidget {
                 style: AppTypography.support.copyWith(color: AppColors.ink2),
               ),
               const SizedBox(height: 6),
-              Row(
-                children: [
-                  const Icon(Icons.star, size: 16, color: AppColors.accent),
-                  const SizedBox(width: 5),
-                  Text(
-                    '5.0 · Pasajero verificado',
-                    style: AppTypography.support.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ],
+              Text(
+                'Pasajero',
+                style: AppTypography.support.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
               ),
             ],
-          ),
-        ),
-        Container(
-          width: 44,
-          height: 44,
-          decoration: const BoxDecoration(
-            color: AppColors.surface2,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(
-            Icons.edit_outlined,
-            size: 20,
-            color: AppColors.ink2,
           ),
         ),
       ],
@@ -230,15 +211,13 @@ class _Header extends StatelessWidget {
 }
 
 class _MenuRow extends StatelessWidget {
-  const _MenuRow({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
+  const _MenuRow({required this.icon, required this.label, this.onTap});
 
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+
+  /// `null` shows the option disabled with "Próximamente".
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -248,18 +227,25 @@ class _MenuRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Row(
           children: [
-            Icon(icon, size: 21, color: AppColors.ink2),
+            Icon(
+              icon,
+              size: 21,
+              color: onTap == null ? AppColors.ink3 : AppColors.ink2,
+            ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Text(
                 label,
                 style: AppTypography.body.copyWith(
                   fontWeight: FontWeight.w500,
-                  color: AppColors.ink,
+                  color: onTap == null ? AppColors.ink3 : AppColors.ink,
                 ),
               ),
             ),
-            const Icon(Icons.chevron_right, color: AppColors.ink3),
+            if (onTap == null)
+              const ComingSoonBadge()
+            else
+              const Icon(Icons.chevron_right, color: AppColors.ink3),
           ],
         ),
       ),

@@ -3,11 +3,9 @@ import 'package:flutter/material.dart';
 import '../../shared/theme/app_colors.dart';
 import 'passenger_data.dart';
 
-/// Datos de los viajes pasados, recurrentes, en curso y del buscador.
-///
-/// Complementa a [PassengerData] con las vistas que todavía no tenían su
-/// fuente de datos: detalle de viaje pasado (PAS-19), viajes recurrentes
-/// (PAS-17/18), viaje en curso (PAS-12) y búsqueda de viaje (PAS-02).
+/// Datos de ejemplo del detalle de viaje pasado (PAS-19) y del viaje en
+/// curso (PAS-12). Esas pantallas no se abren desde ningún flujo de una
+/// cuenta real.
 ///
 /// TODO(gateway): cuando el API esté disponible, sustituir estos valores
 /// por las llamadas al backend (los getters pasarán a ser `async`) sin
@@ -54,40 +52,6 @@ abstract class TripsExtraData {
     ],
   );
 
-  // ── Viajes recurrentes (PAS-18) ───────────────────────────────
-  static const List<RecurringTrip> recurringTrips = [
-    RecurringTrip(
-      from: 'Lince',
-      to: 'San Isidro',
-      schedule: 'Lun a vie · 7:00 a 8:00 a. m.',
-      initiallyActive: true,
-      activeNote: 'Próxima solicitud: lun 12 oct',
-      pausedNote: 'Sin solicitudes nuevas desde el 3 oct',
-    ),
-    RecurringTrip(
-      from: 'Lince',
-      to: 'Monterrico',
-      schedule: 'Sábados · 8:30 a 9:30 a. m.',
-      initiallyActive: false,
-      activeNote: 'Próxima solicitud: sáb 17 oct',
-      pausedNote: 'Sin solicitudes nuevas desde el 3 oct',
-    ),
-  ];
-
-  // ── Formulario de viaje recurrente (PAS-17) ───────────────────
-  /// Ruta que precargan los formularios de recurrencia y de búsqueda.
-  static const TripRoute defaultRoute = TripRoute(
-    origin: 'Av. Arequipa 2450, Lince',
-    destination: 'C. E. Real, San Isidro',
-  );
-
-  static const RecurringFormDefaults recurringForm = RecurringFormDefaults(
-    route: defaultRoute,
-    departureTime: '7:00 a. m.',
-    arrivalTime: '8:00 a. m.',
-    startDate: 'Lunes 12 de octubre',
-  );
-
   // ── Viaje en curso (PAS-12) ───────────────────────────────────
   static const LiveTripUpdate liveTrip = LiveTripUpdate(
     statusLabel: 'Viaje en curso',
@@ -100,23 +64,6 @@ abstract class TripsExtraData {
     shareStatus: 'Compartes tu ubicación con Rosa (mamá)',
   );
 
-  // ── Buscar viaje (PAS-02) ─────────────────────────────────────
-  static const SearchFormDefaults searchForm = SearchFormDefaults(
-    route: defaultRoute,
-    fromTime: '7:00 a. m.',
-    toTime: '8:00 a. m.',
-  );
-
-  static const List<RecentSearch> recentSearches = [
-    RecentSearch(
-      title: 'Lince → San Isidro',
-      subtitle: 'Lun a vie · 7:00 a 8:00 a. m.',
-    ),
-    RecentSearch(
-      title: 'Lince → Monterrico',
-      subtitle: 'Sábado · 8:30 a 9:30 a. m.',
-    ),
-  ];
 }
 
 // ── Modelos ───────────────────────────────────────────────────────
@@ -173,62 +120,6 @@ class PastTripPerson {
   final Color foreground;
 }
 
-/// Viaje recurrente guardado por el pasajero (PAS-18).
-class RecurringTrip {
-  const RecurringTrip({
-    required this.from,
-    required this.to,
-    required this.schedule,
-    required this.initiallyActive,
-    required this.activeNote,
-    required this.pausedNote,
-  });
-
-  final String from;
-  final String to;
-
-  /// Frecuencia, por ejemplo `'Lun a vie · 7:00 a 8:00 a. m.'`.
-  final String schedule;
-
-  /// Estado inicial del interruptor de la tarjeta.
-  final bool initiallyActive;
-
-  /// Nota mostrada cuando el viaje está activo.
-  final String activeNote;
-
-  /// Nota mostrada cuando el viaje está en pausa.
-  final String pausedNote;
-}
-
-/// Ruta precargada en un formulario (origen y destino).
-class TripRoute {
-  const TripRoute({required this.origin, required this.destination});
-
-  final String origin;
-  final String destination;
-}
-
-/// Valores iniciales del formulario de viaje recurrente (PAS-17).
-class RecurringFormDefaults {
-  const RecurringFormDefaults({
-    required this.route,
-    required this.departureTime,
-    required this.arrivalTime,
-    required this.startDate,
-  });
-
-  final TripRoute route;
-
-  /// Hora de salida, por ejemplo `'7:00 a. m.'`.
-  final String departureTime;
-
-  /// Hora de llegada, por ejemplo `'8:00 a. m.'`.
-  final String arrivalTime;
-
-  /// Fecha de inicio, por ejemplo `'Lunes 12 de octubre'`.
-  final String startDate;
-}
-
 /// Datos del viaje en curso que se muestran en el panel (PAS-12).
 class LiveTripUpdate {
   const LiveTripUpdate({
@@ -267,27 +158,3 @@ class LiveTripUpdate {
   final String shareStatus;
 }
 
-/// Valores iniciales del formulario de búsqueda (PAS-02).
-class SearchFormDefaults {
-  const SearchFormDefaults({
-    required this.route,
-    required this.fromTime,
-    required this.toTime,
-  });
-
-  final TripRoute route;
-
-  /// Inicio del rango horario, por ejemplo `'7:00 a. m.'`.
-  final String fromTime;
-
-  /// Fin del rango horario, por ejemplo `'8:00 a. m.'`.
-  final String toTime;
-}
-
-/// Búsqueda guardada que aparece en "Búsquedas recientes" (PAS-02).
-class RecentSearch {
-  const RecentSearch({required this.title, required this.subtitle});
-
-  final String title;
-  final String subtitle;
-}

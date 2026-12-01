@@ -1,86 +1,131 @@
 import 'package:flutter/material.dart';
 
-import '../../../data/profile_data.dart';
+import '../../../../auth/application/session_controller.dart';
+import '../../../../driver/domain/driver_api_models.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
-import '../../../../shared/widgets/app_bottom_bar.dart';
-import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/coming_soon.dart';
 
 /// PAS-23 · Editar perfil
-class EditProfileScreen extends StatelessWidget {
+///
+/// Shows the real data of `GET /users/me` read-only: Driver Management has
+/// no endpoint to edit the profile yet.
+class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
 
   static const String routeName = '/passenger/profile/edit';
 
   @override
+  State<EditProfileScreen> createState() => _EditProfileScreenState();
+}
+
+class _EditProfileScreenState extends State<EditProfileScreen> {
+  late final SessionController _session = SessionScope.read(context);
+  late DriverAccountSnapshot? _account = _session.account;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final account = await _session.auth.loadAccount();
+      if (mounted) setState(() => _account = account);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'No se pudo actualizar tu perfil.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final account = _account;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(title: const Text('Editar perfil')),
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.screenMargin,
-                  AppSpacing.lg,
-                  AppSpacing.screenMargin,
-                  AppSpacing.lg,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        child: account == null
+            ? Center(
+                child: _loading
+                    ? const CircularProgressIndicator()
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error ?? 'No se pudo cargar tu perfil.'),
+                          TextButton(
+                            onPressed: _load,
+                            child: const Text('Reintentar'),
+                          ),
+                        ],
+                      ),
+              )
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.screenMargin,
+                    AppSpacing.lg,
+                    AppSpacing.screenMargin,
+                    AppSpacing.lg,
+                  ),
                   children: [
-                    const _PhotoSection(),
+                    _PhotoSection(initials: account.initials),
                     const SizedBox(height: AppSpacing.xl),
+                    if (_error != null) ...[
+                      Text(
+                        _error!,
+                        style: const TextStyle(color: AppColors.error),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
                     Text('Nombre completo', style: AppTypography.label),
                     const SizedBox(height: 6),
                     _InputField(
-                      value: ProfileData.account.name,
+                      value: account.fullName,
                       icon: Icons.person_outline,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Text('Correo', style: AppTypography.label),
                     const SizedBox(height: 6),
-                    _InputField(
-                      value: ProfileData.account.email,
-                      icon: Icons.mail_outline,
-                    ),
+                    _InputField(value: account.email, icon: Icons.mail_outline),
                     const SizedBox(height: AppSpacing.md),
                     Text('Celular', style: AppTypography.label),
                     const SizedBox(height: 6),
                     _InputField(
-                      value: ProfileData.account.phone,
+                      value: account.phone,
                       icon: Icons.phone_outlined,
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Text(
-                      'Verificado. Si lo cambias, te pediremos un código nuevo.',
+                      'Por ahora no puedes editar estos datos desde la app.',
                       style: AppTypography.support.copyWith(
                         color: AppColors.ink3,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
-                    AppCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                      ),
+                    const AppCard(
+                      padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
                       child: Column(
                         children: [
-                          _ActionRow(
+                          _ComingSoonRow(
                             icon: Icons.lock_outline,
                             label: 'Cambiar contraseña',
-                            color: AppColors.ink,
-                            onTap: () {},
                           ),
-                          const Divider(),
-                          _ActionRow(
+                          Divider(),
+                          _ComingSoonRow(
                             icon: Icons.cancel_outlined,
                             label: 'Eliminar mi cuenta',
-                            color: AppColors.error,
-                            onTap: () {},
                           ),
                         ],
                       ),
@@ -88,80 +133,41 @@ class EditProfileScreen extends StatelessWidget {
                   ],
                 ),
               ),
-            ),
-            AppBottomBar(
-              child: AppButton(
-                label: 'Guardar cambios',
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
 }
 
 class _PhotoSection extends StatelessWidget {
-  const _PhotoSection();
+  const _PhotoSection({required this.initials});
+
+  final String initials;
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Column(
-        children: [
-          Stack(
-            alignment: Alignment.bottomRight,
-            children: [
-              Container(
-                width: 104,
-                height: 104,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: AppColors.accentSoft,
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  ProfileData.account.initials,
-                  style: const TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.warning,
-                  ),
-                ),
-              ),
-              Container(
-                width: 36,
-                height: 36,
-                decoration: const BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.photo_camera_outlined,
-                  size: 18,
-                  color: Colors.white,
-                ),
-              ),
-            ],
+      child: Container(
+        width: 104,
+        height: 104,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          color: AppColors.accentSoft,
+          shape: BoxShape.circle,
+        ),
+        child: Text(
+          initials,
+          style: const TextStyle(
+            fontSize: 36,
+            fontWeight: FontWeight.w700,
+            color: AppColors.warning,
           ),
-          const SizedBox(height: AppSpacing.sm),
-          TextButton(
-            onPressed: () {},
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              textStyle: AppTypography.body.copyWith(
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            child: const Text('Cambiar foto'),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
+/// Read-only value.
 class _InputField extends StatelessWidget {
   const _InputField({required this.value, required this.icon});
 
@@ -174,7 +180,7 @@ class _InputField extends StatelessWidget {
       height: 56,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.surface2,
         borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
         border: Border.all(color: AppColors.border),
       ),
@@ -184,8 +190,10 @@ class _InputField extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              value,
-              style: AppTypography.body.copyWith(color: AppColors.ink),
+              value.isEmpty ? 'Sin registrar' : value,
+              style: AppTypography.body.copyWith(
+                color: value.isEmpty ? AppColors.ink3 : AppColors.ink,
+              ),
             ),
           ),
         ],
@@ -194,41 +202,32 @@ class _InputField extends StatelessWidget {
   }
 }
 
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
+/// Disabled until Driver Management offers the endpoint.
+class _ComingSoonRow extends StatelessWidget {
+  const _ComingSoonRow({required this.icon, required this.label});
 
   final IconData icon;
   final String label;
-  final Color color;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Row(
-          children: [
-            Icon(icon, size: 21, color: color),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                label,
-                style: AppTypography.body.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: color,
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Row(
+        children: [
+          Icon(icon, size: 21, color: AppColors.ink3),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              label,
+              style: AppTypography.body.copyWith(
+                fontWeight: FontWeight.w500,
+                color: AppColors.ink3,
               ),
             ),
-            const Icon(Icons.chevron_right, color: AppColors.ink3),
-          ],
-        ),
+          ),
+          const ComingSoonBadge(),
+        ],
       ),
     );
   }

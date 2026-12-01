@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
-import '../widgets/shareway_components.dart';
 
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key});
@@ -49,27 +48,6 @@ class _SupportScreenState extends State<SupportScreen> {
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search_rounded),
               hintText: 'Busca un tema: pagos, cancelación…',
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'Sobre tu último viaje',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: ListTile(
-              leading: const IconTile(icon: Icons.route_rounded),
-              title: const Text(
-                'Mié 7 oct · Lince a San Isidro',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-              subtitle: const Text(
-                'Reportar un problema con este viaje',
-                style: TextStyle(fontSize: 10),
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _showTopic('Ayuda con tu último viaje'),
             ),
           ),
           const SizedBox(height: 18),
