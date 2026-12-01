@@ -4,7 +4,10 @@ import '../../../../auth/application/session_controller.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
+import '../../../../shared/presentation/legal_text_screen.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/coming_soon.dart';
+import 'location_permission_screen.dart';
 
 /// PAS-24 · Configuración
 class SettingsScreen extends StatefulWidget {
@@ -17,9 +20,9 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _arrival = true;
-  bool _ratingReminder = true;
-  bool _news = false;
+  void _open(Widget screen) => Navigator.of(
+    context,
+  ).push<void>(MaterialPageRoute(builder: (_) => screen));
 
   void _logout() => SessionScope.read(context).signOut();
 
@@ -58,33 +61,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.xs),
-            AppCard(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            const AppCard(
+              padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               child: Column(
                 children: [
-                  _SwitchRow(
+                  _ComingSoonRow(
                     icon: Icons.directions_car_outlined,
                     title: 'Llegada del vehículo',
-                    subtitle: '10 minutos antes del recojo',
-                    value: _arrival,
-                    onChanged: (value) => setState(() => _arrival = value),
                   ),
-                  const Divider(),
-                  _SwitchRow(
+                  Divider(),
+                  _ComingSoonRow(
                     icon: Icons.star_outline,
                     title: 'Recordatorio para calificar',
-                    subtitle: 'Después de cada viaje',
-                    value: _ratingReminder,
-                    onChanged: (value) =>
-                        setState(() => _ratingReminder = value),
                   ),
-                  const Divider(),
-                  _SwitchRow(
+                  Divider(),
+                  _ComingSoonRow(
                     icon: Icons.mail_outline,
                     title: 'Novedades y promociones',
-                    subtitle: 'Ofertas y cambios del servicio',
-                    value: _news,
-                    onChanged: (value) => setState(() => _news = value),
                   ),
                 ],
               ),
@@ -130,19 +123,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _LinkRow(
                     icon: Icons.location_on_outlined,
                     label: 'Permisos de ubicación',
-                    onTap: () {},
+                    onTap: () => _open(const LocationPermissionScreen()),
                   ),
                   const Divider(),
-                  _LinkRow(
+                  const _ComingSoonRow(
                     icon: Icons.lock_outline,
-                    label: 'Cambiar contraseña',
-                    onTap: () {},
+                    title: 'Cambiar contraseña',
                   ),
                   const Divider(),
                   _LinkRow(
                     icon: Icons.description_outlined,
-                    label: 'Términos y privacidad',
-                    onTap: () {},
+                    label: 'Términos y condiciones',
+                    onTap: () => _open(const LegalTextScreen.terms()),
+                  ),
+                  const Divider(),
+                  _LinkRow(
+                    icon: Icons.privacy_tip_outlined,
+                    label: 'Privacidad',
+                    onTap: () => _open(const LegalTextScreen.privacy()),
                   ),
                 ],
               ),
@@ -236,53 +234,31 @@ class _FixedRow extends StatelessWidget {
   }
 }
 
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-  });
+/// Option without a backend endpoint yet: shown disabled.
+class _ComingSoonRow extends StatelessWidget {
+  const _ComingSoonRow({required this.icon, required this.title});
 
   final IconData icon;
   final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
-          Icon(icon, size: 21, color: AppColors.ink2),
+          Icon(icon, size: 21, color: AppColors.ink3),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: AppTypography.body.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(subtitle, style: AppTypography.support),
-              ],
+            child: Text(
+              title,
+              style: AppTypography.body.copyWith(
+                fontWeight: FontWeight.w500,
+                color: AppColors.ink3,
+              ),
             ),
           ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: Colors.white,
-            activeTrackColor: AppColors.primary,
-            inactiveThumbColor: Colors.white,
-            inactiveTrackColor: AppColors.borderStrong,
-          ),
+          const ComingSoonBadge(),
         ],
       ),
     );
