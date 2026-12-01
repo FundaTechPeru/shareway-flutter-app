@@ -6,8 +6,7 @@ import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_typography.dart';
 import '../../../models/booking_models.dart';
 import '../../../models/trip_request_models.dart';
-import '../../../repositories/booking_repository.dart';
-import '../../../repositories/trip_request_repository.dart';
+import '../../../repositories/my_trips_repository.dart';
 import '../booking/booking_detail_screen.dart';
 import '../search/search_results_screen.dart';
 import 'recurring_trips_tab.dart';
@@ -61,12 +60,11 @@ class _TripsTab extends StatefulWidget {
 }
 
 class _TripsTabState extends State<_TripsTab> {
-  late final _client = SessionScope.read(context).client;
-  late final _bookingRepository = BookingRepository(client: _client);
-  late final _requestRepository = TripRequestRepository(client: _client);
+  late final _repository = MyTripsRepository(
+    client: SessionScope.read(context).client,
+  );
 
-  List<BookingResponse> _bookings = const [];
-  Map<String, TripRequest> _requests = const {};
+  MyTrips _trips = MyTrips.empty;
   bool _loading = true;
   String? _error;
 
@@ -78,22 +76,12 @@ class _TripsTabState extends State<_TripsTab> {
 
   Future<void> _load() async {
     setState(() {
-      _loading = _bookings.isEmpty && _requests.isEmpty;
+      _loading = _trips.isEmpty;
       _error = null;
     });
     try {
-      final results = await Future.wait([
-        _bookingRepository.getMyBookings(),
-        _requestRepository.getMyTripRequests(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _bookings = results[0] as List<BookingResponse>;
-        _requests = {
-          for (final request in results[1] as List<TripRequest>)
-            request.id: request,
-        };
-      });
+      final trips = await _repository.load();
+      if (mounted) setState(() => _trips = trips);
     } catch (_) {
       if (mounted) setState(() => _error = 'No se pudieron cargar tus viajes.');
     } finally {
@@ -101,22 +89,8 @@ class _TripsTabState extends State<_TripsTab> {
     }
   }
 
-  String _sortKey(BookingResponse booking) {
-    final request = _requests[booking.requestId];
-    return request == null
-        ? ''
-        : '${request.travelDate} ${request.earliestDeparture}';
-  }
-
   Future<void> _openBooking(BookingResponse booking) async {
-    await Navigator.of(context).pushNamed(
-      BookingDetailScreen.routeName,
-      arguments: BookingDetailArgs(
-        bookingId: booking.bookingId,
-        booking: booking,
-        request: _requests[booking.requestId],
-      ),
-    );
+    await openBookingDetail(context, booking, _trips.requestOf(booking));
     if (mounted) _load();
   }
 
@@ -132,23 +106,9 @@ class _TripsTabState extends State<_TripsTab> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
 
-    final upcoming = _bookings.where((b) => !b.status.isFinished).toList()
-      ..sort((a, b) => _sortKey(a).compareTo(_sortKey(b)));
-    final past = _bookings.where((b) => b.status.isFinished).toList()
-      ..sort((a, b) => _sortKey(b).compareTo(_sortKey(a)));
-    final booked = {for (final b in _bookings) b.requestId};
-    final today = apiDate(DateTime.now());
-    final pending =
-        _requests.values
-            .where(
-              (r) =>
-                  !booked.contains(r.id) &&
-                  (r.status == TripRequestStatus.pendingMatch ||
-                      r.status == TripRequestStatus.proposed) &&
-                  r.travelDate.compareTo(today) >= 0,
-            )
-            .toList()
-          ..sort((a, b) => a.travelDate.compareTo(b.travelDate));
+    final upcoming = _trips.upcoming;
+    final past = _trips.past;
+    final pending = _trips.pendingRequests;
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -167,7 +127,7 @@ class _TripsTabState extends State<_TripsTab> {
             for (final booking in upcoming) ...[
               _BookingTile(
                 booking: booking,
-                request: _requests[booking.requestId],
+                request: _trips.requestOf(booking),
                 onTap: () => _openBooking(booking),
               ),
               const SizedBox(height: 12),
@@ -191,7 +151,7 @@ class _TripsTabState extends State<_TripsTab> {
             for (final booking in past) ...[
               _BookingTile(
                 booking: booking,
-                request: _requests[booking.requestId],
+                request: _trips.requestOf(booking),
                 onTap: () => _openBooking(booking),
               ),
               const SizedBox(height: 12),
@@ -200,6 +160,27 @@ class _TripsTabState extends State<_TripsTab> {
       ),
     );
   }
+}
+
+/// Opens "Mi reserva" for [booking]; shared by Mis viajes and Inicio.
+Future<void> openBookingDetail(
+  BuildContext context,
+  BookingResponse booking,
+  TripRequest? request,
+) => Navigator.of(context).pushNamed(
+  BookingDetailScreen.routeName,
+  arguments: BookingDetailArgs(
+    bookingId: booking.bookingId,
+    booking: booking,
+    request: request,
+  ),
+);
+
+/// "Jue 8 oct · 7:00 – 7:30"-like schedule of a trip request.
+String tripScheduleLabel(TripRequest request) {
+  final date = parseApiDate(request.travelDate);
+  return '${date == null ? request.travelDate : relativeDayLabel(date)}'
+      ' · ${request.window}';
 }
 
 class _SectionLabel extends StatelessWidget {
@@ -230,12 +211,6 @@ class _EmptyNote extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 12),
     child: Text(text, style: AppTypography.support),
   );
-}
-
-String _scheduleOf(TripRequest request) {
-  final date = parseApiDate(request.travelDate);
-  return '${date == null ? request.travelDate : relativeDayLabel(date)}'
-      ' · ${request.window}';
 }
 
 class _TileFrame extends StatelessWidget {
@@ -321,7 +296,7 @@ class _BookingTile extends StatelessWidget {
     return _TileFrame(
       icon: Icons.directions_car_outlined,
       title: trip?.route ?? 'Reserva',
-      subtitle: [if (trip != null) _scheduleOf(trip), ?amount].join(' · '),
+      subtitle: [if (trip != null) tripScheduleLabel(trip), ?amount].join(' · '),
       trailing: Text(
         booking.status.label,
         style: AppTypography.support.copyWith(
@@ -346,7 +321,7 @@ class _RequestTile extends StatelessWidget {
   Widget build(BuildContext context) => _TileFrame(
     icon: Icons.search,
     title: request.route,
-    subtitle: _scheduleOf(request),
+    subtitle: tripScheduleLabel(request),
     trailing: Text(
       request.status.label,
       style: AppTypography.support.copyWith(fontWeight: FontWeight.w600),

@@ -1,171 +1,177 @@
 import 'package:flutter/material.dart';
 
 import '../../../../auth/application/session_controller.dart';
+import '../../../../shared/data/api_format.dart';
 import '../../../../shared/theme/app_colors.dart';
 import '../../../../shared/theme/app_spacing.dart';
 import '../../../../shared/theme/app_typography.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/coming_soon.dart';
 import '../../../../shared/widgets/section_header.dart';
-import '../../../data/passenger_data.dart';
+import '../../../models/booking_models.dart';
+import '../../../models/trip_request_models.dart';
+import '../../../repositories/my_trips_repository.dart';
 import '../../passenger_shell.dart';
 import '../search/search_trip_screen.dart';
-import '../trips/recurring_trip_form_screen.dart';
+import '../trips/trips_screen.dart';
 
-/// PAS-01 · Inicio con rutas populares
+/// PAS-01 · Inicio
 ///
-/// Con [emptyRoutes] en `true` muestra el estado vacío PAS-E1 (sin rutas
-/// populares cerca de la ubicación).
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, this.emptyRoutes = false});
+/// "Tu próximo viaje" is the soonest of the passenger's upcoming bookings
+/// (same source as Mis viajes → Próximos). It reloads every time
+/// [refreshSignal] changes (the shell bumps it when the tab is shown again)
+/// and after coming back from a pushed screen.
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, this.refreshSignal = 0, this.repository});
 
-  /// Activa el estado vacío PAS-E1.
-  final bool emptyRoutes;
+  final int refreshSignal;
+
+  /// Injected in tests; by default it uses the session's client.
+  final MyTripsRepository? repository;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final MyTripsRepository _repository =
+      widget.repository ??
+      MyTripsRepository(client: SessionScope.read(context).client);
+
+  MyTrips? _trips;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshSignal != widget.refreshSignal) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final trips = await _repository.load();
+      if (mounted) {
+        setState(() {
+          _trips = trips;
+          _failed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _push(Future<void> Function() navigation) async {
+    await navigation();
+    if (mounted) _load();
+  }
+
+  void _openSearch() => _push(
+    () => Navigator.of(context).pushNamed<void>(SearchTripScreen.routeName),
+  );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _Header(),
-            // La tarjeta de búsqueda monta sobre el borde del encabezado.
-            SizedBox(
-              height: 40,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    left: AppSpacing.screenMargin,
-                    right: AppSpacing.screenMargin,
-                    top: -36,
-                    child: _SearchCard(),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.screenMargin,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SectionHeader(
-                    title: 'Tu próximo viaje',
-                    actionLabel: 'Ver todos',
-                    onAction: () => PassengerShellScope.of(context).goToTab(1),
-                  ),
-                  const _NextTripCard(),
-                  const SizedBox(height: AppSpacing.lg),
-                  const SectionHeader(title: 'Rutas populares cerca de ti'),
-                  if (emptyRoutes)
-                    const _EmptyRoutes()
-                  else ...[
-                    for (final PopularRoute route
-                        in PassengerData.popularRoutes)
-                      _PopularRoute(route: route),
-                  ],
-                  const SizedBox(height: AppSpacing.sm),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          Navigator.of(context)
-                              .pushNamed(RecurringTripFormScreen.routeName),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.ink,
-                        side: const BorderSide(color: AppColors.border),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppSpacing.radiusPill,
-                          ),
-                        ),
-                        textStyle: AppTypography.body.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      icon: const Icon(Icons.refresh, size: 19),
-                      label: const Text('Programar un viaje recurrente'),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _Header(),
+              // La tarjeta de búsqueda monta sobre el borde del encabezado.
+              SizedBox(
+                height: 40,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: AppSpacing.screenMargin,
+                      right: AppSpacing.screenMargin,
+                      top: -36,
+                      child: _SearchCard(onTap: _openSearch),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.sm),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.screenMargin,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SectionHeader(
+                      title: 'Tu próximo viaje',
+                      actionLabel: 'Ver todos',
+                      onAction: () =>
+                          PassengerShellScope.of(context).goToTab(1),
+                    ),
+                    _nextTrip(),
+                    const SizedBox(height: AppSpacing.lg),
+                    const SectionHeader(title: 'Rutas populares'),
+                    const EmptyState(
+                      icon: Icons.alt_route,
+                      title: 'Aún no hay rutas populares',
+                      message:
+                          'Pronto verás aquí las rutas más buscadas de tu '
+                          'zona.',
+                      action: ComingSoonBadge(),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
-}
 
-/// PAS-E1 · Estado vacío de rutas populares.
-class _EmptyRoutes extends StatelessWidget {
-  const _EmptyRoutes();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.xl,
-        AppSpacing.lg,
-        AppSpacing.lg,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: AppColors.surface2,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.directions_walk,
-              size: 34,
-              color: AppColors.ink3,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Todavía no hay rutas populares cerca de ti',
-            textAlign: TextAlign.center,
-            style: AppTypography.sectionTitle.copyWith(
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Programa un viaje y crea la primera ruta de tu zona.',
-            textAlign: TextAlign.center,
-            style: AppTypography.support.copyWith(height: 1.5),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          TextButton(
-            onPressed: () {},
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              textStyle: AppTypography.body.copyWith(
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            child: const Text('Cambiar mi ubicación'),
-          ),
-        ],
-      ),
+  Widget _nextTrip() {
+    final trips = _trips;
+    if (trips == null) {
+      if (!_failed) {
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+      return EmptyState(
+        icon: Icons.cloud_off_outlined,
+        title: 'No se pudo cargar tu próximo viaje',
+        action: TextButton(onPressed: _load, child: const Text('Reintentar')),
+      );
+    }
+    final booking = trips.nextBooking;
+    if (booking == null) {
+      return EmptyState(
+        icon: Icons.event_available_outlined,
+        title: 'Aún no tienes viajes próximos',
+        message: 'Busca un viaje compartido y reserva tu asiento.',
+        action: FilledButton.icon(
+          onPressed: _openSearch,
+          icon: const Icon(Icons.search, size: 19),
+          label: const Text('Buscar viaje'),
+        ),
+      );
+    }
+    final request = trips.requestOf(booking);
+    return _NextTripCard(
+      booking: booking,
+      request: request,
+      onTap: () => _push(() => openBookingDetail(context, booking, request)),
     );
   }
 }
@@ -176,9 +182,9 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fullName = SessionScope.of(context).account?.fullName.trim() ?? '';
-    final name = fullName.isNotEmpty
-        ? fullName.split(RegExp(r'\s+')).first
-        : PassengerData.account.name;
+    final greeting = fullName.isEmpty
+        ? 'Hola'
+        : 'Hola, ${fullName.split(RegExp(r'\s+')).first}';
 
     return Container(
       width: double.infinity,
@@ -193,38 +199,14 @@ class _Header extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Hola, $name',
-                  style: const TextStyle(
-                    fontSize: 24,
-                    height: 1.2,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.location_on,
-                      size: 16,
-                      color: Color(0xCCFFFFFF),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      PassengerData.account.location,
-                      style: TextStyle(
-                        fontFamily: AppTypography.fontFamily,
-                        fontSize: 13.5,
-                        color: const Color(0xCCFFFFFF),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+            child: Text(
+              greeting,
+              style: const TextStyle(
+                fontSize: 24,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
             ),
           ),
           GestureDetector(
@@ -237,31 +219,10 @@ class _Header extends StatelessWidget {
                 color: Color(0x1FFFFFFF),
                 shape: BoxShape.circle,
               ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  const Icon(
-                    Icons.notifications_outlined,
-                    color: Colors.white,
-                    size: 23,
-                  ),
-                  Positioned(
-                    top: 10,
-                    right: 11,
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.primary,
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              child: const Icon(
+                Icons.notifications_outlined,
+                color: Colors.white,
+                size: 23,
               ),
             ),
           ),
@@ -272,7 +233,9 @@ class _Header extends StatelessWidget {
 }
 
 class _SearchCard extends StatelessWidget {
-  const _SearchCard();
+  const _SearchCard({required this.onTap});
+
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -281,8 +244,7 @@ class _SearchCard extends StatelessWidget {
       child: AppCard(
         radius: AppSpacing.radiusLg,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        onTap: () =>
-            Navigator.of(context).pushNamed(SearchTripScreen.routeName),
+        onTap: onTap,
         child: Row(
           children: [
             Container(
@@ -327,16 +289,43 @@ class _SearchCard extends StatelessWidget {
   }
 }
 
+const _weekdays = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
+const _months = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+];
+
 class _NextTripCard extends StatelessWidget {
-  const _NextTripCard();
+  const _NextTripCard({
+    required this.booking,
+    required this.request,
+    required this.onTap,
+  });
+
+  final BookingResponse booking;
+  final TripRequest? request;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final NextTrip trip = PassengerData.nextTrip;
+    final trip = request;
+    final date = parseApiDate(trip?.travelDate);
+    final amount = booking.formattedAmount;
+    final confirmed = !booking.status.isPending;
 
     return AppCard(
       padding: const EdgeInsets.all(14),
-      onTap: () {},
+      onTap: onTap,
       child: Row(
         children: [
           Container(
@@ -346,32 +335,40 @@ class _NextTripCard extends StatelessWidget {
               color: AppColors.primarySoft,
               borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  trip.weekday,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+            child: date == null
+                ? const Icon(
+                    Icons.directions_car_outlined,
                     color: AppColors.primaryDark,
+                  )
+                : Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        _weekdays[date.weekday - 1],
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                      Text(
+                        '${date.day}',
+                        style: const TextStyle(
+                          fontSize: 24,
+                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                      Text(
+                        _months[date.month - 1],
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.ink2,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                Text(
-                  trip.day,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    height: 1.15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryDark,
-                  ),
-                ),
-                Text(
-                  trip.month,
-                  style: const TextStyle(fontSize: 11, color: AppColors.ink2),
-                ),
-              ],
-            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -379,34 +376,47 @@ class _NextTripCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  trip.route,
+                  trip?.route ?? 'Reserva',
                   style: AppTypography.body.copyWith(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    const Icon(Icons.schedule, size: 15, color: AppColors.ink2),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Text(trip.schedule, style: AppTypography.support),
-                    ),
-                  ],
-                ),
+                if (trip != null) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.schedule,
+                        size: 15,
+                        color: AppColors.ink2,
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          tripScheduleLabel(trip),
+                          style: AppTypography.support,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 9),
                 Row(
                   children: [
-                    const _ConfirmedBadge(),
-                    const Spacer(),
-                    Text(
-                      trip.passengers,
-                      style: AppTypography.label.copyWith(
-                        color: AppColors.ink3,
-                      ),
+                    _StatusBadge(
+                      label: booking.status.label,
+                      confirmed: confirmed,
                     ),
+                    const Spacer(),
+                    if (amount != null)
+                      Text(
+                        amount,
+                        style: AppTypography.label.copyWith(
+                          color: AppColors.ink3,
+                        ),
+                      ),
                   ],
                 ),
               ],
@@ -420,100 +430,39 @@ class _NextTripCard extends StatelessWidget {
   }
 }
 
-class _ConfirmedBadge extends StatelessWidget {
-  const _ConfirmedBadge();
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.label, required this.confirmed});
+
+  final String label;
+  final bool confirmed;
 
   @override
   Widget build(BuildContext context) {
+    final color = confirmed ? AppColors.success : AppColors.warning;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.successSoft,
+        color: confirmed ? AppColors.successSoft : AppColors.accentSoft,
         borderRadius: BorderRadius.circular(999),
       ),
-      child: const Row(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.check_circle, size: 13, color: AppColors.success),
-          SizedBox(width: 4),
+          Icon(
+            confirmed ? Icons.check_circle : Icons.hourglass_top,
+            size: 13,
+            color: color,
+          ),
+          const SizedBox(width: 4),
           Text(
-            'Confirmado',
+            label,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.success,
+              color: color,
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PopularRoute extends StatelessWidget {
-  const _PopularRoute({required this.route});
-
-  final PopularRoute route;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: AppCard(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        onTap: () =>
-            Navigator.of(context).pushNamed(SearchTripScreen.routeName),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: const BoxDecoration(
-                color: AppColors.accentSoft,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.swap_horiz,
-                color: AppColors.warning,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${route.from} → ${route.to}',
-                    style: AppTypography.body.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(route.detail, style: AppTypography.support),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  'desde',
-                  style: AppTypography.label.copyWith(color: AppColors.ink3),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  route.price,
-                  style: AppTypography.highlightedData.copyWith(
-                    color: AppColors.primary,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -31,19 +31,12 @@ class PassengerShellScope extends InheritedWidget {
 
 /// Contenedor con la barra inferior de pasajero.
 class PassengerShell extends StatefulWidget {
-  const PassengerShell({
-    super.key,
-    this.initialTab = 0,
-    this.emptyHome = false,
-  });
+  const PassengerShell({super.key, this.initialTab = 0});
 
   static const String routeName = '/passenger';
 
   /// Pestaña con la que arranca el shell (0 Inicio, 1 Mis viajes, ...).
   final int initialTab;
-
-  /// Muestra el inicio en su estado vacío PAS-E1.
-  final bool emptyHome;
 
   @override
   State<PassengerShell> createState() => _PassengerShellState();
@@ -52,16 +45,26 @@ class PassengerShell extends StatefulWidget {
 class _PassengerShellState extends State<PassengerShell> {
   late int _index = widget.initialTab;
 
+  /// Bumped every time Inicio is shown again so it reloads the next trip.
+  int _homeRefresh = 0;
+
+  void _goToTab(int index) {
+    setState(() {
+      if (index == 0 && _index != 0) _homeRefresh++;
+      _index = index;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return PassengerShellScope(
-      goToTab: (index) => setState(() => _index = index),
+      goToTab: _goToTab,
       child: Scaffold(
         backgroundColor: AppColors.background,
         body: IndexedStack(
           index: _index,
           children: [
-            HomeScreen(emptyRoutes: widget.emptyHome),
+            HomeScreen(refreshSignal: _homeRefresh),
             const TripsScreen(),
             NotificationsScreen(),
             ProfileScreen(),
@@ -69,7 +72,7 @@ class _PassengerShellState extends State<PassengerShell> {
         ),
         bottomNavigationBar: _PassengerNavBar(
           index: _index,
-          onChanged: (index) => setState(() => _index = index),
+          onChanged: _goToTab,
         ),
       ),
     );
