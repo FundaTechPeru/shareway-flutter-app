@@ -14,24 +14,84 @@ class AuthRepository {
   final ShareWayApiClient client;
   final SecureSessionStore _sessionStore;
 
+  static const emailAlreadyRegisteredMessage =
+      'El correo ya está registrado. Inicia sesión.';
+
   /// `POST /auth/register` → always a code to verify the email.
+  ///
+  /// A `409` (email already registered) may be an account that never
+  /// verified its email: the same credentials are tried on `/auth/login` and
+  /// a `403 EMAIL_NOT_VERIFIED` resumes the verification with its challenge.
+  /// Any other answer throws `409` with [emailAlreadyRegisteredMessage].
   Future<VerificationRequired> register({
     required String fullName,
     required String email,
     required String phone,
     required String password,
   }) async {
-    final response = await client.postPublic('/api/v1/auth/register', {
-      'fullName': fullName.trim(),
-      'email': email.trim(),
-      'phone': phone.replaceAll(RegExp(r'[^+0-9]'), ''),
-      'password': password,
-    });
+    final ShareWayResponse response;
+    try {
+      response = await client.postPublic('/api/v1/auth/register', {
+        'fullName': fullName.trim(),
+        'email': email.trim(),
+        'phone': phone.replaceAll(RegExp(r'[^+0-9]'), ''),
+        'password': password,
+      });
+    } on ShareWayApiException catch (error) {
+      if (error.statusCode != 409) rethrow;
+      final pending = await _pendingEmailVerification(email, password);
+      if (pending != null) return pending;
+      throw ShareWayApiException(
+        409,
+        emailAlreadyRegisteredMessage,
+        code: error.code,
+      );
+    }
     return VerificationRequired(
       _challengeFrom(
         response.body,
         fallbackPurpose: VerificationPurpose.emailVerification,
       ),
+    );
+  }
+
+  /// Tries `/auth/login` without opening a session and returns the email
+  /// challenge only when the account is waiting for its verification.
+  Future<VerificationRequired?> _pendingEmailVerification(
+    String email,
+    String password,
+  ) async {
+    try {
+      await client.postPublic('/api/v1/auth/login', {
+        'email': email.trim(),
+        'password': password,
+      });
+    } on ShareWayApiException catch (error) {
+      final challenge = _emailNotVerifiedChallenge(error);
+      if (challenge != null) return VerificationRequired(challenge);
+    } catch (_) {
+      // Network problems fall back to the "already registered" message.
+    }
+    return null;
+  }
+
+  VerificationChallenge? _emailNotVerifiedChallenge(
+    ShareWayApiException error,
+  ) {
+    final challengeId = error.challengeId;
+    if (error.statusCode != 403 ||
+        error.code != 'EMAIL_NOT_VERIFIED' ||
+        challengeId == null) {
+      return null;
+    }
+    return VerificationChallenge(
+      challengeId: challengeId,
+      purpose:
+          VerificationPurpose.fromApi(error.purpose) ??
+          VerificationPurpose.emailVerification,
+      maskedEmail: error.maskedEmail ?? '',
+      expiresIn: error.expiresIn ?? 0,
+      resendAvailableIn: error.resendAvailableIn ?? 0,
     );
   }
 
@@ -48,22 +108,8 @@ class AuthRepository {
         'password': password,
       });
     } on ShareWayApiException catch (error) {
-      final challengeId = error.challengeId;
-      if (error.statusCode == 403 &&
-          error.code == 'EMAIL_NOT_VERIFIED' &&
-          challengeId != null) {
-        return VerificationRequired(
-          VerificationChallenge(
-            challengeId: challengeId,
-            purpose:
-                VerificationPurpose.fromApi(error.purpose) ??
-                VerificationPurpose.emailVerification,
-            maskedEmail: error.maskedEmail ?? '',
-            expiresIn: error.expiresIn ?? 0,
-            resendAvailableIn: error.resendAvailableIn ?? 0,
-          ),
-        );
-      }
+      final challenge = _emailNotVerifiedChallenge(error);
+      if (challenge != null) return VerificationRequired(challenge);
       rethrow;
     }
     if (response.statusCode == 202) {

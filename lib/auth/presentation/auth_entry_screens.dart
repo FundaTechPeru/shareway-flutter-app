@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/auth_repository.dart';
 import '../domain/auth_models.dart';
 import '../../shared/data/shareway_api_client.dart';
+import '../../shared/presentation/legal_text_screen.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/shareway_components.dart';
 import 'auth_feedback.dart';
@@ -166,6 +168,14 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
   bool _busy = false;
   String? _error;
 
+  /// Challenge of the last registration, kept in memory so going back from
+  /// the code screen and pressing "Continuar" again (same email) reopens it
+  /// instead of registering twice.
+  VerificationRequired? _pending;
+  String? _pendingEmail;
+
+  static String _normalizeEmail(String email) => email.trim().toLowerCase();
+
   @override
   void dispose() {
     _fullName.dispose();
@@ -176,6 +186,17 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
   }
 
   Future<void> _submitRegistration() async {
+    final email = _normalizeEmail(_email.text);
+    final pending = _pending;
+    if (pending != null) {
+      if (email == _pendingEmail) {
+        setState(() => _error = null);
+        widget.onVerificationRequired(pending);
+        return;
+      }
+      _pending = null;
+      _pendingEmail = null;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (!_acceptTerms) {
       setState(
@@ -195,12 +216,15 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
         phone: _phone.text.trim(),
         password: _password.text,
       );
-      if (mounted) widget.onVerificationRequired(verification);
+      if (!mounted) return;
+      _pending = verification;
+      _pendingEmail = email;
+      widget.onVerificationRequired(verification);
     } catch (error) {
       if (mounted) {
         setState(() {
           _error = error is ShareWayApiException && error.statusCode == 409
-              ? 'Ya existe una cuenta con ese correo.'
+              ? AuthRepository.emailAlreadyRegisteredMessage
               : friendlyAuthMessage(error);
         });
       }
@@ -210,9 +234,7 @@ class _AccountRegistrationScreenState extends State<AccountRegistrationScreen> {
   }
 
   Future<void> _showTerms() async {
-    final terms = await rootBundle.loadString(
-      'docs/terminos-y-condiciones-shareway.md',
-    );
+    final terms = await loadTermsText();
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
