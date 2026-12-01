@@ -99,6 +99,99 @@ void main() {
     expect(await const FlutterSecureStorage().read(key: _tokenKey), isNull);
   });
 
+  test('register 409 resumes the email verification of an unverified '
+      'account', () async {
+    final repository = repositoryFor((request) async {
+      if (request.url.path == '/api/v1/auth/register') {
+        return _json({'message': 'Email already registered'}, 409);
+      }
+      return _json({
+        'status': 403,
+        'message': 'Email not verified',
+        'code': 'EMAIL_NOT_VERIFIED',
+        'purpose': 'EMAIL_VERIFICATION',
+        'challengeId': 'challenge-email',
+        'maskedEmail': 'l***@upc.edu.pe',
+        'expiresIn': 600,
+        'resendAvailableIn': 60,
+      }, 403);
+    });
+
+    final result = await repository.register(
+      fullName: 'Lucía Ramos',
+      email: ' lucia@upc.edu.pe ',
+      phone: '987654321',
+      password: 'Secreta123',
+    );
+
+    expect(result.challenge.challengeId, 'challenge-email');
+    expect(result.challenge.purpose, VerificationPurpose.emailVerification);
+    expect(requests.map((r) => r.url.path), [
+      '/api/v1/auth/register',
+      '/api/v1/auth/login',
+    ]);
+    expect(jsonDecode(requests.last.body), {
+      'email': 'lucia@upc.edu.pe',
+      'password': 'Secreta123',
+    });
+    expect(requests.last.headers.containsKey('Authorization'), isFalse);
+    expect(unauthorizedCalls, 0);
+  });
+
+  for (final (name, login) in [
+    ('wrong credentials', _json({'message': 'Bad credentials'}, 401)),
+    ('a verified account', _json({'accessToken': 'leaked-token'}, 200)),
+    ('a 2FA challenge', _json({'challengeId': 'c-2fa'}, 202)),
+  ]) {
+    test('register 409 with $name says the email is registered', () async {
+      final repository = repositoryFor(
+        (request) async => request.url.path == '/api/v1/auth/register'
+            ? _json({'message': 'Email already registered'}, 409)
+            : login,
+      );
+
+      await expectLater(
+        repository.register(
+          fullName: 'Lucía Ramos',
+          email: 'lucia@upc.edu.pe',
+          phone: '987654321',
+          password: 'Otra12345',
+        ),
+        throwsA(
+          isA<ShareWayApiException>()
+              .having((e) => e.statusCode, 'status', 409)
+              .having(
+                (e) => e.message,
+                'message',
+                'El correo ya está registrado. Inicia sesión.',
+              ),
+        ),
+      );
+      expect(await const FlutterSecureStorage().read(key: _tokenKey), isNull);
+      expect(repository.client.bearerToken, 'old-token');
+      expect(unauthorizedCalls, 0);
+    });
+  }
+
+  test('other register errors are not retried as a login', () async {
+    final repository = repositoryFor(
+      (_) async => _json({'message': 'Bad request'}, 400),
+    );
+
+    await expectLater(
+      repository.register(
+        fullName: 'Lucía Ramos',
+        email: 'lucia@upc.edu.pe',
+        phone: '987654321',
+        password: 'Secreta123',
+      ),
+      throwsA(
+        isA<ShareWayApiException>().having((e) => e.statusCode, 'status', 400),
+      ),
+    );
+    expect(requests, hasLength(1));
+  });
+
   test('sign in with 200 saves the token and loads the account', () async {
     final repository = repositoryFor((request) async {
       if (request.url.path == '/api/v1/auth/login') {

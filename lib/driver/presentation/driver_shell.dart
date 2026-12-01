@@ -37,7 +37,10 @@ class _DriverShellState extends State<DriverShell> {
 
   void _openNotifications() {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            NotificationsScreen(showDemoData: widget.apiRepository == null),
+      ),
     );
   }
 

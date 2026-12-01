@@ -36,6 +36,8 @@ class SessionController extends ChangeNotifier {
       'Tu perfil de conductor fue creado. Inicia sesión de nuevo para '
       'continuar.';
 
+  static const accountDeletedMessage = 'Tu cuenta fue eliminada.';
+
   final AuthRepository auth;
   final DriverApiRepository driverRepository;
 
@@ -44,6 +46,7 @@ class SessionController extends ChangeNotifier {
   Object? _startupError;
   String? _notice;
   String? _signInEmail;
+  String? _welcomeNotice;
 
   ShareWayApiClient get client => auth.client;
   SessionStatus get status => _status;
@@ -54,6 +57,9 @@ class SessionController extends ChangeNotifier {
 
   /// Informative message for the login screen (e.g. expired session).
   String? get notice => _notice;
+
+  /// Message for the welcome screen (e.g. the account was deleted).
+  String? get welcomeNotice => _welcomeNotice;
 
   /// Email to prefill in the login after a forced sign out.
   String? get signInEmail => _signInEmail;
@@ -123,19 +129,66 @@ class SessionController extends ChangeNotifier {
     await signOut(notice: driverProfileCreatedMessage, email: email);
   }
 
+  /// Reloads `GET /users/me` so data edited elsewhere (e.g. the web) shows up.
+  Future<DriverAccountSnapshot> refreshAccount() async {
+    final account = await auth.loadAccount();
+    if (_account != null) _setAccount(account);
+    return account;
+  }
+
+  /// `PATCH /users/me`; the session keeps the returned data.
+  Future<DriverAccountSnapshot> updateProfile({
+    String? fullName,
+    String? phone,
+  }) async {
+    final current = _account;
+    if (current == null) throw StateError('There is no open session.');
+    final updated = await auth.updateProfile(
+      current: current,
+      fullName: fullName,
+      phone: phone,
+    );
+    if (_account != null) _setAccount(updated);
+    return updated;
+  }
+
+  /// `PUT /users/me/password`. Errors (`422`) keep the session open.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) => auth.changePassword(
+    currentPassword: currentPassword,
+    newPassword: newPassword,
+  );
+
+  /// `POST /users/me/deletion`; on success closes the session and the
+  /// welcome screen shows [accountDeletedMessage].
+  Future<void> deleteAccount({required String password}) async {
+    await auth.deleteAccount(password: password);
+    _startupError = null;
+    _notice = null;
+    _signInEmail = null;
+    _welcomeNotice = accountDeletedMessage;
+    _setAccount(null);
+  }
+
   Future<void> signOut({String? notice, String? email}) async {
     _startupError = null;
     _notice = notice;
     _signInEmail = email;
+    _welcomeNotice = null;
     _setAccount(null);
     await auth.signOut();
   }
 
   /// Hides the login notice (e.g. when going back to the welcome screen).
   void clearNotice() {
-    if (_notice == null && _startupError == null) return;
+    if (_notice == null && _startupError == null && _welcomeNotice == null) {
+      return;
+    }
     _notice = null;
     _startupError = null;
+    _welcomeNotice = null;
     notifyListeners();
   }
 
@@ -148,6 +201,7 @@ class SessionController extends ChangeNotifier {
     _startupError = null;
     _notice = null;
     _signInEmail = null;
+    _welcomeNotice = null;
     _setAccount(account);
   }
 

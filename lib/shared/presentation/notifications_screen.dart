@@ -24,14 +24,18 @@ class _Notice {
 }
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
+  const NotificationsScreen({super.key, this.showDemoData = false});
+
+  /// Sample notices for the offline demo (`SHAREWAY_API_BASE_URL` empty).
+  /// A real account has no notifications endpoint yet and sees none.
+  final bool showDemoData;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  static const _notices = [
+  static const _demoNotices = [
     _Notice(
       title: 'Tu auto llega en 10 minutos',
       detail: 'Toyota Yaris gris plata · BKL-482',
@@ -71,6 +75,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     ),
   ];
 
+  late final List<_Notice> _notices = widget.showDemoData
+      ? _demoNotices
+      : const [];
   final Set<int> _readNotices = {};
   int _selectedFilter = 0;
 
@@ -128,10 +135,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
           Expanded(
             child: indexes.isEmpty
-                ? const Center(
+                ? Center(
                     child: Text(
-                      'No hay avisos en esta categoría.',
-                      style: TextStyle(
+                      _notices.isEmpty
+                          ? 'Aún no tienes avisos.'
+                          : 'No hay avisos en esta categoría.',
+                      style: const TextStyle(
                         color: ShareWayColors.muted,
                         fontSize: 12,
                       ),

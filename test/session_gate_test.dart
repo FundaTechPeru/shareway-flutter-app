@@ -20,7 +20,7 @@ import 'package:shareway_flutter_app/shared/data/shareway_api_client.dart';
 const _tokenKey = 'shareway.access_token';
 
 /// How the fake gateway answers `POST /auth/login`.
-enum _LoginMode { token, twoFactor, emailNotVerified }
+enum _LoginMode { token, twoFactor, emailNotVerified, badCredentials }
 
 const _validCode = '123456';
 
@@ -34,10 +34,17 @@ Map<String, Object?> _challenge(String purpose) => {
 
 /// Fake gateway: `/users/me` answers with the current [role].
 class _FakeGateway {
-  _FakeGateway({required this.role, this.loginMode = _LoginMode.token});
+  _FakeGateway({
+    required this.role,
+    this.loginMode = _LoginMode.token,
+    this.emailTaken = false,
+  });
 
   String role;
   _LoginMode loginMode;
+
+  /// `POST /auth/register` answers `409` (email already registered).
+  bool emailTaken;
   final requests = <http.Request>[];
   bool rejectProtectedRoutes = false;
 
@@ -45,6 +52,9 @@ class _FakeGateway {
     requests.add(request);
     final path = request.url.path;
     if (path == '/api/v1/auth/register') {
+      if (emailTaken) {
+        return _json({'message': 'Email already registered'}, 409);
+      }
       return _json(_challenge('EMAIL_VERIFICATION'), 201);
     }
     if (path == '/api/v1/auth/login' && request.method == 'POST') {
@@ -54,6 +64,9 @@ class _FakeGateway {
           'twoFactorRequired': true,
           ..._challenge('LOGIN_2FA'),
         }, 202),
+        _LoginMode.badCredentials => _json({
+          'message': 'Bad credentials',
+        }, 401),
         _LoginMode.emailNotVerified => _json({
           'status': 403,
           'error': 'Forbidden',
@@ -345,6 +358,92 @@ void main() {
     );
   });
 
+  testWidgets('a 409 of an unverified account resumes its email code and '
+      'going back keeps the challenge', (tester) async {
+    final gateway = _FakeGateway(
+      role: 'PASSENGER',
+      loginMode: _LoginMode.emailNotVerified,
+      emailTaken: true,
+    );
+    await _pumpApp(tester, gateway: gateway);
+    await _fillRegistration(tester);
+
+    expect(find.byType(VerifyCodeScreen), findsOneWidget);
+    expect(find.text('Verifica tu correo'), findsOneWidget);
+    expect(find.text('El correo ya está registrado'), findsNothing);
+    final login = gateway.requests.singleWhere(
+      (r) => r.url.path == '/api/v1/auth/login',
+    );
+    expect(jsonDecode(login.body), {
+      'email': 'lucia@upc.edu.pe',
+      'password': 'Secreta123',
+    });
+
+    // Back to the form: "Continuar" reopens the code without registering.
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+    expect(find.byType(VerifyCodeScreen), findsNothing);
+    final calls = gateway.requests.length;
+    final submit = find.widgetWithText(FilledButton, 'Continuar');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VerifyCodeScreen), findsOneWidget);
+    expect(gateway.requests.length, calls);
+
+    await _enterCode(tester, _validCode);
+    expect(find.byType(PassengerShell), findsOneWidget);
+  });
+
+  for (final mode in [_LoginMode.badCredentials, _LoginMode.token]) {
+    testWidgets('a 409 whose login answers ${mode.name} asks to sign in', (
+      tester,
+    ) async {
+      final gateway = _FakeGateway(
+        role: 'PASSENGER',
+        loginMode: mode,
+        emailTaken: true,
+      );
+      await _pumpApp(tester, gateway: gateway);
+      await _fillRegistration(tester);
+
+      expect(find.byType(VerifyCodeScreen), findsNothing);
+      expect(
+        find.text('El correo ya está registrado. Inicia sesión.'),
+        findsOneWidget,
+      );
+      expect(find.byType(PassengerShell), findsNothing);
+      expect(await const FlutterSecureStorage().read(key: _tokenKey), isNull);
+    });
+  }
+
+  testWidgets('changing the email after going back registers again', (
+    tester,
+  ) async {
+    final gateway = _FakeGateway(role: 'PASSENGER');
+    await _pumpApp(tester, gateway: gateway);
+    await _fillRegistration(tester);
+    await tester.tap(find.text('Volver'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'otra@upc.edu.pe',
+    );
+    final submit = find.widgetWithText(FilledButton, 'Continuar');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    final registers = gateway.requests
+        .where((r) => r.url.path == '/api/v1/auth/register')
+        .map((r) => (jsonDecode(r.body) as Map)['email'])
+        .toList();
+    expect(registers, ['lucia@upc.edu.pe', 'otra@upc.edu.pe']);
+    expect(find.byType(VerifyCodeScreen), findsOneWidget);
+  });
+
   testWidgets('a 2FA login asks for the code and then routes by role', (
     tester,
   ) async {
@@ -405,7 +504,6 @@ void main() {
       '/passenger/driver',
       '/passenger/live-trip',
       '/passenger/share-location',
-      '/passenger/recurring/new',
       '/passenger/trips/past',
       '/passenger/blocked-users',
       '/passenger/emergency-contacts',
@@ -418,6 +516,25 @@ void main() {
       expect(routes, contains(name));
     }
   });
+}
+
+/// Opens "Crear cuenta" from the welcome screen and submits the form.
+Future<void> _fillRegistration(WidgetTester tester) async {
+  await tester.scrollUntilVisible(find.text('Crear cuenta'), 200);
+  await tester.tap(find.text('Crear cuenta'));
+  await tester.pumpAndSettle();
+
+  final fields = find.byType(TextFormField);
+  await tester.enterText(fields.at(0), 'Lucía Ramos');
+  await tester.enterText(fields.at(1), 'lucia@upc.edu.pe');
+  await tester.enterText(fields.at(2), '987654321');
+  await tester.enterText(fields.at(3), 'Secreta123');
+  await tester.ensureVisible(find.byType(Checkbox));
+  await tester.tap(find.byType(Checkbox));
+  final submit = find.widgetWithText(FilledButton, 'Continuar');
+  await tester.ensureVisible(submit);
+  await tester.tap(submit);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _signInFromWelcome(WidgetTester tester) async {

@@ -152,6 +152,11 @@ class ShareWayApiClient {
     Map<String, Object?> body,
   ) async => _expectMap(await _send('PUT', path, body: body));
 
+  Future<Map<String, dynamic>> patchMap(
+    String path,
+    Map<String, Object?> body,
+  ) async => _expectMap(await _send('PATCH', path, body: body));
+
   Future<Map<String, dynamic>> uploadFile({
     required String path,
     required String fieldName,

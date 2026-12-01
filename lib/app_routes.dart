@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'account/presentation/change_password_screen.dart';
 import 'auth/presentation/session_gate.dart';
 import 'driver/presentation/driver_controller.dart';
 import 'passenger/presentation/passenger_shell.dart';
@@ -25,7 +26,6 @@ import 'passenger/presentation/views/search/trip_detail_screen.dart';
 import 'passenger/presentation/views/trip/live_trip_screen.dart';
 import 'passenger/presentation/views/trip/share_location_screen.dart';
 import 'passenger/presentation/views/trips/past_trip_detail_screen.dart';
-import 'passenger/presentation/views/trips/recurring_trip_form_screen.dart';
 
 /// Named routes of the app. Every `pushNamed` target must be listed here.
 ///
@@ -55,12 +55,12 @@ Map<String, WidgetBuilder> buildAppRoutes({
   DriverProfileScreen.routeName: (_) => const DriverProfileScreen(),
   LiveTripScreen.routeName: (_) => const LiveTripScreen(),
   ShareLocationScreen.routeName: (_) => const ShareLocationScreen(),
-  RecurringTripFormScreen.routeName: (_) => const RecurringTripFormScreen(),
   PastTripDetailScreen.routeName: (_) => const PastTripDetailScreen(),
   BlockedUsersScreen.routeName: (_) => const BlockedUsersScreen(),
   EmergencyContactsScreen.routeName: (_) => const EmergencyContactsScreen(),
   EditProfileScreen.routeName: (_) => const EditProfileScreen(),
   SettingsScreen.routeName: (_) => const SettingsScreen(),
+  ChangePasswordScreen.routeName: (_) => const ChangePasswordScreen(),
   LiveTrackingScreen.routeName: (_) => const LiveTrackingScreen(),
   EmergencyAlertScreen.routeName: (_) => const EmergencyAlertScreen(),
   ExpiredLinkScreen.routeName: (_) => const ExpiredLinkScreen(),
